@@ -72,3 +72,21 @@
   - Runtime ML inference uses only the synthetic 5-feature `rf_nids_v1` model (`seconds` duration scale).
   - `CIC-IDS2017` artifacts (`BENIGN`, `DDoS`, `PortScan` Friday subset, 4 features, `microseconds`) remain strictly offline/experimental and are not integrated into runtime detection.
   - SentinelAI is loopback-only (`127.0.0.1`) with no user login or RBAC.
+
+---
+
+## 6. Fresh-Clone Reproducibility, Demo Walkthrough & CI Status
+
+- **Isolated Fresh-Clone Verification (2026-12-05):** Verified in a clean temporary Git clone (`0` pre-existing `.env`, `.venv`, `node_modules`, or `.joblib`) against an isolated temporary PostgreSQL 16 database (`sentinelai_fresh_clone_test`, dropped after cleanup):
+  - Fresh `python -m venv .venv` + `pip install -r requirements.txt` succeeded.
+  - `alembic.exe upgrade head` migrated cleanly from empty schema to `0005_add_alert_review_audit`.
+  - `generate_synthetic_flows.py` + `train_nids_rf.py` produced runtime artifact `rf_nids_v1` (`ml/artifacts/nids_rf_v1.joblib`).
+  - Fresh-clone checks passed: `65 passed, 1 skipped` (offline `pytest`), `2 passed` (`tests/test_postgres_integration.py`), `uvicorn` startup (`/health` -> `healthy`/`connected`, `/api/v1/detect/model` -> `rf_nids_v1 loaded`), and frontend `npm install`, `npm test` (`8 passed`), and `npm run build`.
+- **Verified 3–5 Minute Demo Walkthrough (`data/synthetic/demo_attack_scenario.jsonl`, RFC 5737 `203.0.113.10`):**
+  1. **Ingest events:** Upload `demo_attack_scenario.jsonl` (`source_type=auth`) → `6` normalized events persisted.
+  2. **Inspect detections/alerts:** Run detection → `7` `rule_auth` alerts surfaced with full-set disposition counts.
+  3. **Perform Analyst Review:** Submit `true_positive` + rationale → disposition persists with append-only `alert_review_history`.
+  4. **Inspect incident details:** Correlate → `risk_score=90` heuristic breakdown, enrich RFC 5737 Threat Intel (`+20` pts), map MITRE ATT&CK (`T1110`, `T1078`), query Grounded Copilot (`local_grounded` + citations).
+  5. **Export report:** Download sanitized Markdown (`incident-<id>.md`) or JSON (`incident-<id>.json`).
+  - See [README.md](README.md), [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md), and [docs/DEMO_REHEARSAL.md](docs/DEMO_REHEARSAL.md) for click-by-click steps.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Automated workflow runs `Backend Offline Tests` (Python `3.13`), `PostgreSQL Integration Test` (ephemeral `postgres:16` `sentinelai_ci_test`), and `Frontend Tests & Build` (Node `24`) on pushes and PRs to `main` (verified passing on commit `bf1f15d`).

@@ -15,12 +15,12 @@
 - **Say:** *"SentinelAI is a lightweight, AI-assisted SOC platform built as a FastAPI, PostgreSQL, and React modular monolith. Here on Overview, the header confirms live backend and PostgreSQL health, and the summary cards show real database aggregates—not paginated counts."*
 - **Expected Visible Result:** Header badges show **API: `healthy`** and **DB: `connected`**. Summary cards show **1** Ingestion Batch, **6** Normalized Events, **7** Detection Alerts, and **1** Correlated Incident (`investigating`, `critical`).
 
-### Step 2: Alerts View — Separated Detection Paths (`1:00 – 1:45`)
-- **Click / Action:** Click the **Alerts** tab, then filter by **Detector** (`rule_auth` / `ml_nids`) and **Severity**.
-- **Say:** *"We strictly separate network-flow ML detection (`ml_nids`) from authentication-log rule detection (`rule_auth`). For this SSH scenario, our rule engine detected five privileged failures, a 5-minute brute-force burst, and a suspected compromise after a successful login."*
-- **Expected Visible Result:** Table lists **7** alerts (`1` critical `RULE_AUTH_COMPROMISE_SUSPECTED`, `1` high `RULE_AUTH_BRUTE_FORCE`, `5` medium `RULE_AUTH_PRIVILEGED_FAILURE`).
+### Step 2: Alerts View & Analyst Review (`1:00 – 2:00`)
+- **Click / Action:** Click the **Alerts** tab, filter by **Detector** (`rule_auth` / `ml_nids`), **Severity**, or **Disposition**, click **Review** on an alert, select `True Positive` with a short analyst rationale, and click **Save Review**.
+- **Say:** *"We strictly separate network-flow ML detection (`ml_nids`) from authentication-log rule detection (`rule_auth`). For this SSH scenario, our rule engine detected five privileged failures, a 5-minute brute-force burst, and a suspected compromise after a successful login. Analysts record their disposition (`Needs Review`, `True Positive`, `False Positive`) and rationale, creating an append-only audit trail without altering incident risk scores automatically."*
+- **Expected Visible Result:** Table lists **7** alerts (`1` critical `RULE_AUTH_COMPROMISE_SUSPECTED`, `1` high `RULE_AUTH_BRUTE_FORCE`, `5` medium `RULE_AUTH_PRIVILEGED_FAILURE`), full-set **Alert Disposition Counts** update immediately, and **Review Audit History** records the previous → new transition with timestamp and rationale.
 
-### Step 3: Correlated Incident & Risk Breakdown (`1:45 – 2:45`)
+### Step 3: Correlated Incident & Risk Breakdown (`2:00 – 2:45`)
 - **Click / Action:** Click **Incidents** → click **Inspect** on *"Correlated activity from 203.0.113.10"*.
 - **Say:** *"Our correlation engine grouped all 7 related alerts into a single incident using a fixed 15-minute anchor window so continuous alerts cannot stretch an incident forever. The 90/100 risk score is an explainable heuristic triage score—not a probability—showing exact points for severity, volume, confidence, and Threat Intel."*
 - **Expected Visible Result:** Risk Breakdown shows **90/100** (`severity_points=40`, `volume_points=15`, `confidence_points=15`, `ti_bonus_points=20`, `corroboration_points=0`), clearly labeled *"triage priority score, not a probability"*.
