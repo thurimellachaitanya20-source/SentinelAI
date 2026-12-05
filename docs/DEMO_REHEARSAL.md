@@ -4,7 +4,18 @@
 - **Frontend UI:** `http://localhost:5173`
 - **Backend API (bind strictly to `127.0.0.1`):** `http://127.0.0.1:8000` (Swagger docs at `http://127.0.0.1:8000/docs`, health check at `http://localhost:8000/health`)
 
-*(Note: Ensure `.env` points `DATABASE_URL` to `sentinelai_demo` before launching Uvicorn if you want to rehearse with the populated demo scenario.)*
+*(Note: Ensure `.env` points `DATABASE_URL` to `sentinelai_demo` and confirm `.\.venv\Scripts\alembic.exe current` is `0005_add_alert_review_audit` before launching Uvicorn with the updated backend.)*
+
+---
+
+## 0. 3–5 Minute Presentation Outline
+
+1. **Problem (`0:30`):** Security teams face noisy alert queues, opaque ML/LLM tools that lack evidence grounding, and fragmented handoffs between detection, analyst triage, and incident reporting.
+2. **Architecture (`0:45`):** Windows-native modular monolith — React 18 / TypeScript / Vite UI (`localhost:5173`) communicating over REST JSON with a FastAPI + SQLAlchemy 2.0 + Alembic (`0005_add_alert_review_audit`) backend bound strictly to `127.0.0.1:8000`, backed by PostgreSQL 16+. Defaults to local Threat Intel (`TI_PROVIDER=local`) and deterministic grounded Copilot (`COPILOT_PROVIDER=local_grounded`) with zero external API keys required.
+3. **Live Workflow (`2:00`):** Batch log upload (`demo_attack_scenario.jsonl`, CSES normalization + row-level errors) → separated `rule_auth` + `ml_nids` detection → human-only **Analyst Alert Review** (`Needs Review` / `True Positive` / `False Positive`, rationale, immutable audit history) → deterministic 15-minute anchor correlation + additive `0–100` heuristic score → RFC 5737 TI enrichment + evidence-gated MITRE ATT&CK (`T1110`, `T1078`) + citation-verified Copilot → sanitized Markdown/JSON export.
+4. **ML Approach (`0:45`):** Active runtime `RandomForestClassifier` (`rf_nids_v1`) uses 5 synthetic flow features (`seconds` unit). A separate offline `CIC-IDS2017` Friday subset benchmark (`BENIGN`, `DDoS`, `PortScan`, 4 features in microseconds) exists strictly isolated under `ml/` and is blocked from runtime loading.
+5. **Testing & CI (`0:30`):** Verified with offline `pytest` unit/stub tests (`65 passed`), PostgreSQL integration tests on a `*_test` database (`2 passed`; `66 passed` full suite), frontend Node tests (`8 passed`) + TypeScript/Vite build, fresh-clone & browser E2E verification, and 3-job GitHub Actions CI.
+6. **Limitations & Safety Boundaries (`0:30`):** Single-analyst `127.0.0.1` loopback-only deployment, no user auth/RBAC, synthetic runtime ML (no real-world NIDS validation), heuristic triage scores / candidate MITRE context only, and zero autonomous blocking.
 
 ---
 
