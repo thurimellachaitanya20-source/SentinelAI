@@ -90,8 +90,8 @@ SentinelAI/
 ## Windows Setup & Running Locally
 
 ### Prerequisites
-- **Python 3.11+** (tested locally with Python `3.15.2`)
-- **Node.js 18+** (`npm` included)
+- **Python 3.11+** (tested locally with Python `3.15.2`; CI runs Python `3.13`)
+- **Node.js 22.18+** (`Node.js 24+ LTS` recommended; tested locally on `v26.13.1`) — required for native TypeScript stripping in `node --test` (`npm test`)
 - **PostgreSQL 16+** running locally on Windows
 
 ### 1. Create Database & `.env`
@@ -99,7 +99,7 @@ Create the primary PostgreSQL database in `psql`:
 ```sql
 CREATE DATABASE sentinelai;
 ```
-Copy `.env.example` to `.env` and update your local PostgreSQL password (never commit `.env`):
+Copy `.env.example` to `.env` at the repository root and update your local PostgreSQL password (never commit `.env`; both `backend` `Settings`/`alembic` and `frontend` Vite `envDir: ".."` load from the root `.env`):
 ```powershell
 copy .env.example .env
 ```
@@ -158,6 +158,11 @@ For a disposable demo database without touching `sentinelai`, see [docs/DEMO_GUI
 ## Testing & Verification Commands
 
 ### Backend Unit & Stubbed API Tests (No Live DB Required)
+On a fresh clone where `ml/artifacts/*.joblib` has not yet been created, generate `ml/artifacts/nids_rf_v1.joblib` first using the tracked synthetic training CSV:
+```powershell
+.\backend\.venv\Scripts\python.exe ml\scripts\train_nids_rf.py
+```
+Then run the offline suite:
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
@@ -183,6 +188,12 @@ npm run build
 ```
 - **`npm test`:** Runs built-in `node --test` on `tests/p1_ui_helpers.test.ts` (`7 passed`: pagination, query parameter encoding, upload validation, alert review rationale validation, and Markdown/JSON report download helpers).
 - **`npm run build`:** Runs `tsc -b && vite build`. Rendered React DOM behavior is verified via TypeScript compilation, Vite bundling, and manual local browser E2E testing rather than React Testing Library.
+
+### Automated CI (`.github/workflows/ci.yml`)
+On every push or pull request to `main`, GitHub Actions runs three isolated jobs without touching any local developer `.env` or database:
+- **`backend-tests` (Python `3.13`):** Installs `backend/requirements.txt`, generates the synthetic runtime model (`python ml/scripts/train_nids_rf.py`), and runs `pytest -v` in `backend/` without a database.
+- **`postgres-integration` (Python `3.13` + ephemeral `postgres:16`):** Spins up an isolated `sentinelai_ci_test` PostgreSQL container, generates the synthetic model, runs `alembic upgrade head` (`0001` → `0005`), and executes `pytest tests/test_postgres_integration.py -v`.
+- **`frontend-checks` (Node.js `24`):** Runs `npm ci`, `npm test`, and `npm run build` in `frontend/`.
 
 ---
 
