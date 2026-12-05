@@ -1,0 +1,21 @@
+{
+  "schema_name": "cicids2017_flow_4f_v1",
+  "features": [
+    "flow_duration",
+    "total_fwd_packets",
+    "total_bwd_packets",
+    "dst_port"
+  ],
+  "source_column_mapping": {
+    "Flow Duration": "flow_duration",
+    "Total Fwd Packets": "total_fwd_packets",
+    "Total Backward Packets": "total_bwd_packets",
+    "Destination Port": "dst_port"
+  },
+  "unmappable_synthetic_features": {
+    "src_port": "CIC-IDS2017 MachineLearningCVE CSV files omit Source Port and 5-tuple flow identifiers (Flow ID / Src IP / Dst IP / Timestamp), so src_port cannot be mapped."
+  },
+  "binary_target": "BENIGN (0) vs ATTACK (1)",
+  "multiclass_target": "Cleaned CIC-IDS2017 Label",
+  "duration_unit": "microseconds (as exported by CICFlowMeter)"
+}

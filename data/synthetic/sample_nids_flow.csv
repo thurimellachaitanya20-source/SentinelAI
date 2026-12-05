@@ -1,0 +1,5 @@
+timestamp,src_ip,src_port,dst_ip,dst_port,protocol,event_action,outcome,flow_duration,total_fwd_packets,total_bwd_packets
+2026-12-04T10:10:00Z,203.0.113.10,54321,10.0.0.25,443,TCP,flow_observed,unknown,1200.5,18,12
+2026-12-04T10:10:05Z,203.0.113.11,54322,10.0.0.25,80,TCP,flow_observed,unknown,450.0,6,4
+2026-12-04T10:10:10Z,198.51.100.77,44444,10.0.0.30,70000,TCP,flow_observed,unknown,100.0,2,0
+2026-12-04T10:10:15Z,10.0.0.50,51000,10.0.0.1,53,UDP,flow_observed,success,12.3,1,1

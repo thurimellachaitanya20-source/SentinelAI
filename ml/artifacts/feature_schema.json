@@ -1,0 +1,11 @@
+{
+  "model_name": "rf_nids_v1",
+  "features": [
+    "flow_duration",
+    "total_fwd_packets",
+    "total_bwd_packets",
+    "dst_port",
+    "src_port"
+  ],
+  "target": "is_suspicious"
+}

@@ -1,0 +1,33 @@
+{
+  "disclaimer": "RFC 5737 documentation-range indicators for synthetic/test use ONLY. Not real reputation intelligence.",
+  "indicators": {
+    "203.0.113.10": {
+      "reputation": "malicious",
+      "confidence_score": 0.95,
+      "category": "synthetic_scanner",
+      "is_synthetic_test": true,
+      "note": "RFC 5737 TEST-NET-3 synthetic malicious test indicator"
+    },
+    "203.0.113.11": {
+      "reputation": "malicious",
+      "confidence_score": 0.90,
+      "category": "synthetic_bruteforce",
+      "is_synthetic_test": true,
+      "note": "RFC 5737 TEST-NET-3 synthetic malicious test indicator"
+    },
+    "198.51.100.77": {
+      "reputation": "suspicious",
+      "confidence_score": 0.65,
+      "category": "synthetic_anomaly",
+      "is_synthetic_test": true,
+      "note": "RFC 5737 TEST-NET-2 synthetic suspicious test indicator"
+    },
+    "192.0.2.55": {
+      "reputation": "benign",
+      "confidence_score": 0.10,
+      "category": "synthetic_benign",
+      "is_synthetic_test": true,
+      "note": "RFC 5737 TEST-NET-1 synthetic benign test indicator"
+    }
+  }
+}

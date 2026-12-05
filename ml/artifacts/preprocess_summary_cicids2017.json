@@ -1,0 +1,486 @@
+{
+  "files_read": [
+    "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+    "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+  ],
+  "feature_columns": [
+    "flow_duration",
+    "total_fwd_packets",
+    "total_bwd_packets",
+    "dst_port"
+  ],
+  "source_column_mapping": {
+    "Flow Duration": "flow_duration",
+    "Total Fwd Packets": "total_fwd_packets",
+    "Total Backward Packets": "total_bwd_packets",
+    "Destination Port": "dst_port"
+  },
+  "unmappable_synthetic_features": {
+    "src_port": "CIC-IDS2017 MachineLearningCVE CSV files omit Source Port and 5-tuple flow identifiers (Flow ID / Src IP / Dst IP / Timestamp), so src_port cannot be mapped."
+  },
+  "notes": {
+    "duration_unit": "CIC-IDS2017 Flow Duration is recorded in microseconds, whereas SentinelAI synthetic nids_train_synthetic.csv uses second-scale durations."
+  },
+  "row_counts": {
+    "total_rows_read": 512212,
+    "dropped_invalid_total": 38,
+    "dropped_by_reason": {
+      "missing_label": 0,
+      "non_numeric": 0,
+      "non_finite": 0,
+      "negative_flow_duration": 38,
+      "negative_packet_count": 0,
+      "invalid_dst_port": 0
+    },
+    "valid_rows_before_dedup": 512174,
+    "rows_after_dedup_and_conflict": 356921,
+    "rows_retained_final": 356921
+  },
+  "duplicates": {
+    "deduplicate_exact": true,
+    "exact_duplicate_rows_detected_total": 154799,
+    "exact_duplicate_rows_non_conflicting": 154445,
+    "exact_duplicate_rows_within_conflicts": 354,
+    "exact_duplicate_rows_removed": 154445,
+    "conflict_policy": "quarantine",
+    "conflicting_feature_vectors": 227,
+    "conflicting_rows_total": 808,
+    "quarantined_conflict_rows_before_dedup": 808,
+    "quarantined_conflict_label_pairs": 454,
+    "conflict_examples": [
+      {
+        "features": {
+          "flow_duration": 44.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 56737
+        },
+        "total_occurrences": 18,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 17
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 43.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 9944
+        },
+        "total_occurrences": 16,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 15
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 4.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 9,
+          "DDoS": 4
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 6.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 12,
+          "DDoS": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 1.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 12,
+          "DDoS": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 2.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 12,
+          "PortScan": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 44.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 7443
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 12
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 49.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 9100
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 12
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 42.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 56737
+        },
+        "total_occurrences": 13,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 12
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 5.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 12,
+        "label_counts": {
+          "BENIGN": 11,
+          "DDoS": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 44.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 52822
+        },
+        "total_occurrences": 12,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 11
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 0.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 10,
+        "label_counts": {
+          "BENIGN": 8,
+          "DDoS": 2
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 48.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 6112
+        },
+        "total_occurrences": 10,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 9
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 3.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 80
+        },
+        "total_occurrences": 9,
+        "label_counts": {
+          "BENIGN": 8,
+          "DDoS": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 6.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 9,
+        "label_counts": {
+          "BENIGN": 8,
+          "PortScan": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 12.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 9,
+        "label_counts": {
+          "BENIGN": 8,
+          "PortScan": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 5.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 9,
+        "label_counts": {
+          "BENIGN": 7,
+          "PortScan": 2
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 16.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 7,
+        "label_counts": {
+          "BENIGN": 6,
+          "PortScan": 1
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 119.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 7,
+        "label_counts": {
+          "BENIGN": 2,
+          "PortScan": 5
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 11.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 7,
+        "label_counts": {
+          "BENIGN": 3,
+          "PortScan": 4
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 45.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 9485
+        },
+        "total_occurrences": 7,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 6
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 75.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 6,
+        "label_counts": {
+          "BENIGN": 2,
+          "PortScan": 4
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 94.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 6,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 5
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 49.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 443
+        },
+        "total_occurrences": 6,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 5
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      },
+      {
+        "features": {
+          "flow_duration": 41.0,
+          "total_fwd_packets": 1.0,
+          "total_bwd_packets": 1.0,
+          "dst_port": 3268
+        },
+        "total_occurrences": 6,
+        "label_counts": {
+          "BENIGN": 1,
+          "PortScan": 5
+        },
+        "source_files": [
+          "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+          "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv"
+        ]
+      }
+    ]
+  },
+  "sampling": {
+    "max_rows_requested": null,
+    "sampling_applied": false,
+    "seed": 42,
+    "sampled_out_rows": 0
+  },
+  "class_distribution": {
+    "BENIGN": 163380,
+    "DDoS": 126868,
+    "PortScan": 66673
+  },
+  "binary_distribution": {
+    "BENIGN": 163380,
+    "ATTACK": 193541
+  }
+}

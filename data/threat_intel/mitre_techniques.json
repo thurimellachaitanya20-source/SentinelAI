@@ -1,0 +1,25 @@
+{
+  "catalog_version": "1.0",
+  "mitre_attack_version": "Enterprise-subset-v1",
+  "disclaimer": "Mappings provide explainable analyst context only and do not constitute proof that an attack occurred.",
+  "techniques": {
+    "T1110": {
+      "technique_id": "T1110",
+      "name": "Brute Force",
+      "tactic": "Credential Access",
+      "limitations": "Repeated authentication failures are consistent with brute-force attempts, not definitive proof of malicious intent."
+    },
+    "T1078": {
+      "technique_id": "T1078",
+      "name": "Valid Accounts",
+      "tactic": "Initial Access",
+      "limitations": "A successful login following failures indicates potential valid-account use, but legitimacy must be confirmed by an analyst."
+    },
+    "T1046": {
+      "technique_id": "T1046",
+      "name": "Network Service Discovery",
+      "tactic": "Discovery",
+      "limitations": "Multiple distinct destination ports from one source IP are consistent with service discovery, not proof of an attack."
+    }
+  }
+}

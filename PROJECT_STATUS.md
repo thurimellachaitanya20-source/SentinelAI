@@ -1,0 +1,74 @@
+# SentinelAI — Project Status & Release Readiness
+
+**Last Updated:** 2026-12-05  
+**Current State:** Complete Hardened Local Release (`v0.7.0-m7` + M8 UI/Audit, Analyst Alert Review Workflow, & Isolated Experimental CIC-IDS2017 Pipeline)
+
+---
+
+## 1. Feature & Component Status Matrix
+
+| Area / Feature | Status | Details & Verification Basis |
+|---|---|---|
+| Health check & PostgreSQL pool (`GET /health`) | **COMPLETE** | `SELECT 1` readiness, safe `503` degraded JSON (`test_health.py`, browser E2E). |
+| Log ingestion (`POST /api/v1/ingest/upload`) | **COMPLETE** | `.csv`/`.jsonl`/`.ndjson`, 10 MB limit, filename sanitization, stripped CSV headers, non-finite `ml_features` filtering, capped 50 line errors, DB rollback (`test_ingest.py`, browser E2E). |
+| Paginated Batches & Events UI + APIs | **COMPLETE** | `GET /api/v1/ingest/batches`, `GET /api/v1/events`, `BatchesPanel.tsx`, `EventsPanel.tsx`, filter + pagination helpers (`test_ingest.py`, `p1_ui_helpers.test.ts`, browser E2E). |
+| Auth rule engine (`rule_auth`) | **COMPLETE** | Deterministic `RULE_AUTH_PRIVILEGED_FAILURE`, `RULE_AUTH_BRUTE_FORCE`, `RULE_AUTH_COMPROMISE_SUSPECTED` (`test_detection.py`, browser E2E). |
+| Synthetic NIDS ML detector (`ml_nids`) | **COMPLETE (SYNTHETIC DATA)** | `rf_nids_v1` (5 features, seconds unit), range + `n_features_in_` + `feature_schema.json` checks, `GET /api/v1/detect/model`, isolated from 4-feature CIC-IDS2017 (`test_detection.py`). |
+| Analyst Alert Review & Audit History | **COMPLETE** | `needs_review` / `true_positive` / `false_positive` dispositions, required rationale (<=2000 chars) for TP/FP, `reviewed_at` tracking, atomic append-only `alert_review_history` with no-op skip, full-set `disposition_counts`, `alerts_by_disposition` dashboard bars (`test_detection.py`, `test_postgres_integration.py`, `p1_ui_helpers.test.ts`, browser E2E). |
+| Alert correlation & heuristic risk score | **COMPLETE** | 15-minute anchor window, closed-incident immutability, `0–100` transparent breakdown (`test_correlation.py`, browser E2E). |
+| Threat-intelligence enrichment (`TI_PROVIDER`) | **LOCAL-DEFAULT / OPT-IN EXTERNAL** | Defaults to `local` RFC 5737 feed (`is_synthetic_test: true`); optional `abuseipdb` enforces global-IP check, timeout, and no-cache fallback (`test_threat_intel.py`, browser E2E). |
+| Evidence-based MITRE ATT&CK mapping | **COMPLETE** | Local catalog v1.0 (`T1110`, `T1078`, `T1046`), evidence verification & unmapped reasons (`test_mitre_mapping.py`, browser E2E). |
+| Grounded SOC Copilot (`COPILOT_PROVIDER`) | **LOCAL-DEFAULT / OPT-IN EXTERNAL** | Defaults to deterministic `local_grounded` + TF-IDF playbooks; optional `gemini` enforces untrusted-text sanitization, strict JSON schema, citation verification, and fallback (`test_copilot.py`, browser E2E). |
+| Dashboard summary & report downloads | **COMPLETE** | Exact SQL aggregates (`alerts_by_disposition` included) + Markdown/JSON fetch-based downloads with error handling (`test_reporting.py`, `p1_ui_helpers.test.ts`, browser E2E). |
+| Security & reliability hardening | **COMPLETE (LOCAL SINGLE-ANALYST)** | `127.0.0.1` binding documented, global `SQLAlchemyError` `503` handler, least-privilege CORS, `Settings` range validation (`test_hardening.py`). |
+| Real-dataset `CIC-IDS2017` evaluation | **EXPERIMENTAL ONLY** | Separate scripts & artifacts (`BENIGN`, `DDoS`, `PortScan` Friday subset only; 4 features in microseconds; quarantined `227` conflict vectors; **not integrated** into live runtime). |
+| Multi-user Auth / RBAC / Live Collectors | **NOT IMPLEMENTED** | Out of scope for local single-analyst v1; requires authentication design before any non-loopback deployment. |
+
+---
+
+## 2. Database & Migrations
+
+- **Alembic Head:** `0005_add_alert_review_audit` (chain: `0001_initial_schema` → `0002_add_alerts_table` → `0003_add_incidents_tables` → `0004_add_threat_intel_cache` → `0005_add_alert_review_audit`).
+- **Database Migration Status:**
+  - `sentinelai_test`: Migrated to `0005_add_alert_review_audit` and verified end-to-end (integration tests + live browser E2E).
+  - `sentinelai` and `sentinelai_demo`: Preserved untouched at `0004_add_threat_intel_cache`. Run `.\.venv\Scripts\alembic.exe upgrade head` against those databases before launching the updated backend code against them.
+- **PostgreSQL Test Guard:** `backend/tests/test_postgres_integration.py` skips unless `SENTINELAI_TEST_DATABASE_URL` targets an explicit `*_test` database.
+
+---
+
+## 3. Known Limitations
+
+1. **Test Stubs vs Live PostgreSQL:** Standard backend tests (`59` tests) run offline against in-memory SQLAlchemy session stubs, while `test_postgres_integration.py` verifies real PostgreSQL schema/migrations/constraints against `sentinelai_test`.
+2. **Frontend Test Framework:** Automated Node unit tests (`7` tests) cover pure utility modules (`pagination`, `queryParams`, `reportDownload`, `uploadValidation`, `alertReview`); DOM rendering is verified via `tsc -b`, Vite production build, and live browser E2E testing rather than React Testing Library.
+3. **Synthetic Runtime ML:** `rf_nids_v1` trains on generated synthetic distributions and uses seconds-scale durations plus `src_port`.
+4. **Experimental `CIC-IDS2017` Subset:** Covers only Friday-afternoon `DDoS` + `PortScan` + `BENIGN`. `MachineLearningCVE` omits `Flow ID`, IPs, `Source Port`, and `Timestamp`, so stratified holdout splitting after deduplication still cannot prevent correlated capture-session leakage.
+5. **Single-Analyst Loopback Scope:** No login, session auth, or multi-tenant isolation; must bind strictly to `127.0.0.1` (and Alert Review audit rows record timestamps and disposition/rationale deltas without inventing user identity).
+
+---
+
+## 4. Release Readiness Checklist
+
+- [x] `.env.example` documents all required variables without secrets; `.env`, `data/raw/`, and `ml/artifacts/*.joblib` remain gitignored.
+- [x] Synthetic `rf_nids_v1` (`nids_rf_v1.joblib`, `feature_schema.json`, `metrics.json`) untouched and verified.
+- [x] Experimental `CIC-IDS2017` artifacts (`*_cicids2017*`) kept completely isolated and verified rejected by runtime 5-feature `NidsMLDetector`.
+- [x] Alembic head (`0005_add_alert_review_audit`) verified offline and applied cleanly to `sentinelai_test`.
+- [x] Full backend test suite (`pytest`, including `test_postgres_integration.py` on `sentinelai_test`) passes (`61 passed`).
+- [x] Frontend TypeScript compilation, Vite production build, Node helper tests (`7 passed`), and live browser E2E walkthrough pass cleanly.
+- [ ] Apply `alembic upgrade head` (`0005_add_alert_review_audit`) to `sentinelai` / `sentinelai_demo` when ready to upgrade those databases for live runtime use.
+
+---
+
+## 5. Final Completion Summary
+
+- **Verification Posture:** SentinelAI is **locally verified and demo-ready within its stated scope**. It is **not** claimed to be deployed, production-ready, or validated on real-world production NIDS traffic.
+- **Verified Automated & E2E Checks:**
+  - Backend unit/stub/fixture suite (`SENTINELAI_TEST_DATABASE_URL` unset): `59 passed` (`1` live PostgreSQL integration test skipped).
+  - Live PostgreSQL integration suite (`tests/test_postgres_integration.py` on `sentinelai_test`): `2 passed`.
+  - Full backend `pytest` suite against `sentinelai_test`: `61 passed, 0 failed, 0 skipped`.
+  - Frontend Node utility tests (`npm test`): `7 passed, 0 failed`; TypeScript/Vite build (`npm run build`): passed cleanly.
+  - Browser E2E verification (`http://localhost:5173` → `127.0.0.1:8000` on `sentinelai_test`): all workflows passed (health, Overview counts + disposition breakdown, auth/NIDS uploads & line errors, Alert Review dispositions/rationale/history/no-op/filter/refresh persistence, Threat Intel enrichment, MITRE ATT&CK mapping, Copilot citations, and Markdown/JSON report downloads).
+- **Current Migration Revision & Explicit Limitations:**
+  - `sentinelai_test` is migrated to `0005_add_alert_review_audit`; `sentinelai` and `sentinelai_demo` remain untouched at `0004_add_threat_intel_cache` and require a deliberate `alembic upgrade head` before running the updated backend against them.
+  - Runtime ML inference uses only the synthetic 5-feature `rf_nids_v1` model (`seconds` duration scale).
+  - `CIC-IDS2017` artifacts (`BENIGN`, `DDoS`, `PortScan` Friday subset, 4 features, `microseconds`) remain strictly offline/experimental and are not integrated into runtime detection.
+  - SentinelAI is loopback-only (`127.0.0.1`) with no user login or RBAC.

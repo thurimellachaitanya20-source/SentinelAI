@@ -1,0 +1,19 @@
+{
+  "model_name": "rf_nids_v1",
+  "algorithm": "RandomForestClassifier",
+  "dataset_type": "synthetic_only",
+  "disclaimer": "Evaluated on synthetic data only; does not represent real-world NIDS accuracy.",
+  "train_samples": 4500,
+  "test_samples": 1500,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1_score": 1.0,
+  "false_positive_rate": 0.0,
+  "confusion_matrix": {
+    "tn": 1000,
+    "fp": 0,
+    "fn": 0,
+    "tp": 500
+  },
+  "test_inference_latency_ms": 2.48
+}

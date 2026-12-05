@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-04T10:00:00Z","src_ip":"192.168.1.50","dst_ip":"10.0.0.10","dst_port":22,"protocol":"SSH","username":"admin","hostname":"web-srv-01","event_action":"login_failed","outcome":"failure"}
+{"timestamp":"2026-12-04T10:00:05Z","src_ip":"192.168.1.50","dst_ip":"10.0.0.10","dst_port":22,"protocol":"SSH","username":"admin","hostname":"web-srv-01","event_action":"login_failed","outcome":"failure"}
+
+{not-valid-json
+{"timestamp":"2026-12-04T10:00:12Z","src_ip":"999.999.999.999","dst_ip":"10.0.0.10","dst_port":22,"protocol":"SSH","username":"admin","event_action":"login_failed","outcome":"failure"}
+{"timestamp":"2026-12-04T10:00:20Z","src_ip":"192.168.1.50","dst_ip":"10.0.0.10","dst_port":22,"protocol":"SSH","username":"admin","hostname":"web-srv-01","event_action":"login_success","outcome":"success"}
+{"timestamp":"2026-12-04T10:05:00Z","src_ip":"10.0.0.5","dst_ip":"10.0.0.10","dst_port":22,"protocol":"SSH","username":"deploy","hostname":"web-srv-01","event_action":"login_success","outcome":"success"}
