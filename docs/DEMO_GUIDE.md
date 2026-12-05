@@ -62,11 +62,12 @@ Open **http://localhost:5173** in your browser. Confirm the header shows **API: 
    - Select `Source Type = auth`.
    - Choose `data/synthetic/demo_attack_scenario.jsonl` (uses RFC 5737 synthetic IP `203.0.113.10`).
    - Click **Upload & Analyze** (runs Ingest → Detect → Correlate).
-2. **Overview & Incidents:** Open **Overview** or **Incidents** to see the correlated incident for `ip:203.0.113.10` and click **Inspect**.
-3. **Threat Intelligence:** Click **Enrich Threat Intel** (matches the local RFC 5737 synthetic test feed and adds `+20` TI bonus points, clearly labeled as synthetic test data).
-4. **MITRE ATT&CK:** Click **Map MITRE ATT&CK** (evaluates verified failure burst and verified `login_success` event evidence).
-5. **AI SOC Copilot:** Ask *"Why does this incident have this risk score, and what should I verify next?"* and expand **Verified Citations**.
-6. **Analyst Triage & Report Export:** Update status to `investigating`, add triage notes, click **Save Triage**, and download **Export Markdown** or **Export JSON**.
+2. **Alerts & Analyst Review:** Open **Alerts** to inspect full-set disposition counts (`Needs Review`, `True Positive`, `False Positive`), filter by `Detector`, `Severity`, or `Disposition`, click **Review** on an alert, select `True Positive` with a short rationale, and submit to verify persisted review status and audit history.
+3. **Overview & Incidents:** Open **Overview** or **Incidents** to see the correlated incident for `ip:203.0.113.10` and click **Inspect**.
+4. **Threat Intelligence:** Click **Enrich Threat Intel** (matches the local RFC 5737 synthetic test feed and adds `+20` TI bonus points, clearly labeled as synthetic test data).
+5. **MITRE ATT&CK:** Click **Map MITRE ATT&CK** (evaluates verified failure burst and verified `login_success` event evidence).
+6. **AI SOC Copilot:** Ask *"Why does this incident have this risk score, and what should I verify next?"* and expand **Verified Citations**.
+7. **Analyst Triage & Report Export:** Update status to `investigating`, add triage notes, click **Save Triage**, and download **Export Markdown** or **Export JSON**.
 
 ---
 

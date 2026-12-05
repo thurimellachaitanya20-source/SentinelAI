@@ -38,7 +38,7 @@
 
 ## 3. Known Limitations
 
-1. **Test Stubs vs Live PostgreSQL:** Standard backend tests (`59` tests) run offline against in-memory SQLAlchemy session stubs, while `test_postgres_integration.py` verifies real PostgreSQL schema/migrations/constraints against `sentinelai_test`.
+1. **Test Stubs vs Live PostgreSQL:** Standard backend tests (`60` tests) run offline against in-memory SQLAlchemy session stubs (`1` live PostgreSQL roundtrip test skipped unless `SENTINELAI_TEST_DATABASE_URL` is set), while `test_postgres_integration.py` verifies real PostgreSQL schema/migrations/constraints against `sentinelai_test`.
 2. **Frontend Test Framework:** Automated Node unit tests (`7` tests) cover pure utility modules (`pagination`, `queryParams`, `reportDownload`, `uploadValidation`, `alertReview`); DOM rendering is verified via `tsc -b`, Vite production build, and live browser E2E testing rather than React Testing Library.
 3. **Synthetic Runtime ML:** `rf_nids_v1` trains on generated synthetic distributions and uses seconds-scale durations plus `src_port`.
 4. **Experimental `CIC-IDS2017` Subset:** Covers only Friday-afternoon `DDoS` + `PortScan` + `BENIGN`. `MachineLearningCVE` omits `Flow ID`, IPs, `Source Port`, and `Timestamp`, so stratified holdout splitting after deduplication still cannot prevent correlated capture-session leakage.
@@ -62,7 +62,7 @@
 
 - **Verification Posture:** SentinelAI is **locally verified and demo-ready within its stated scope**. It is **not** claimed to be deployed, production-ready, or validated on real-world production NIDS traffic.
 - **Verified Automated & E2E Checks:**
-  - Backend unit/stub/fixture suite (`SENTINELAI_TEST_DATABASE_URL` unset): `59 passed` (`1` live PostgreSQL integration test skipped).
+  - Backend unit/stub/fixture suite (`SENTINELAI_TEST_DATABASE_URL` unset): `60 passed` (`1` live PostgreSQL integration test skipped).
   - Live PostgreSQL integration suite (`tests/test_postgres_integration.py` on `sentinelai_test`): `2 passed`.
   - Full backend `pytest` suite against `sentinelai_test`: `61 passed, 0 failed, 0 skipped`.
   - Frontend Node utility tests (`npm test`): `7 passed, 0 failed`; TypeScript/Vite build (`npm run build`): passed cleanly.
