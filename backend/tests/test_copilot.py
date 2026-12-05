@@ -226,3 +226,67 @@ def test_copilot_404_and_422_validation(client):
 
     r422 = client.post(f"/api/v1/incidents/{uuid4()}/copilot", json={"question": "hi"})
     assert r422.status_code == 422
+
+
+def test_opt_in_gemini_passes_api_key_in_header_not_query_params(client, monkeypatch):
+    import json as json_lib
+
+    captured: dict = {}
+
+    class _FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json_lib.dumps(
+                                        {
+                                            "answer": "Grounded answer.",
+                                            "cited_record_ids": [str(captured["inc_id"])],
+                                            "insufficient_evidence": False,
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, **kwargs):
+            captured["url"] = url
+            captured["kwargs"] = kwargs
+            return _FakeResp()
+
+    inc, alert, ev = _sample_records()
+    captured["inc_id"] = inc.id
+    db = InMemoryCopilotDB(inc, [alert], [ev])
+    app.dependency_overrides[get_db] = lambda: db
+
+    monkeypatch.setattr(settings, "copilot_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "super-secret-gemini-key")
+    monkeypatch.setattr(copilot_service.httpx, "Client", _FakeClient)
+
+    resp = client.post(
+        f"/api/v1/incidents/{inc.id}/copilot",
+        json={"question": "Summarize the alerts for this incident."},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["provider_used"] == "gemini"
+    assert "super-secret-gemini-key" not in captured["url"]
+    assert "params" not in captured["kwargs"]
+    assert captured["kwargs"]["headers"]["x-goog-api-key"] == "super-secret-gemini-key"

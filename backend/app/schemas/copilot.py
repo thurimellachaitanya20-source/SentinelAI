@@ -1,13 +1,23 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CopilotRequest(BaseModel):
     """Analyst question request for POST /api/v1/incidents/{incident_id}/copilot."""
 
     question: str = Field(..., min_length=3, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def _validate_clean_question(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("question must not contain NUL bytes.")
+        cleaned = value.strip()
+        if len(cleaned) < 3:
+            raise ValueError("question must contain at least 3 non-whitespace characters.")
+        return cleaned
 
 
 class CopilotCitation(BaseModel):

@@ -93,8 +93,8 @@ def _coerce_optional_int(value: Any) -> int | None:
 def _validate_ml_features_dict(raw_dict: dict[str, Any]) -> dict[str, float | int] | None:
     cleaned: dict[str, float | int] = {}
     for key, val in raw_dict.items():
-        if not isinstance(key, str) or not key.strip():
-            raise ValueError("ml_features keys must be non-empty strings.")
+        if not isinstance(key, str) or not key.strip() or "\x00" in key:
+            raise ValueError("ml_features keys must be non-empty strings without NUL bytes.")
         if val is None or isinstance(val, bool):
             raise ValueError(f"ml_features.{key} must be a finite number.")
         num = float(val)
@@ -102,6 +102,16 @@ def _validate_ml_features_dict(raw_dict: dict[str, Any]) -> dict[str, float | in
             raise ValueError(f"ml_features.{key} must be a finite number.")
         cleaned[key.strip()] = int(num) if isinstance(val, int) else num
     return cleaned or None
+
+
+def _contains_nul(value: Any) -> bool:
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(k) or _contains_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(v) for v in value)
+    return False
 
 
 def _normalize_dict_record(
@@ -112,6 +122,8 @@ def _normalize_dict_record(
 ) -> NormalizedEventCreate:
     if None in record:
         raise ValueError("CSV row contains more columns than the header defines.")
+    if _contains_nul(record):
+        raise ValueError("Log record contains unsupported NUL (0x00) byte.")
 
     ml_features = record.get("ml_features")
     if isinstance(ml_features, str):

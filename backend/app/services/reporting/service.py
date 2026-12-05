@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import re
 from typing import Any
 from uuid import UUID
 
@@ -204,16 +205,25 @@ def build_incident_report_data(db: Session, *, incident_id: UUID) -> IncidentRep
     )
 
 
+def _sanitize_md_inline(value: Any, *, default: str = "N/A") -> str:
+    """Flatten untrusted values for safe single-line Markdown rendering."""
+    if value is None:
+        return default
+    cleaned = re.sub(r"[\x00-\x1f\x7f<>`]", " ", str(value))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or default
+
+
 def render_incident_report_markdown(report: IncidentReportJson) -> str:
     """Render an IncidentReportJson into a clean, deterministic Markdown report."""
     lines = [
-        f"# SentinelAI Incident Investigation Report",
+        "# SentinelAI Incident Investigation Report",
         "",
         f"- **Incident ID:** `{report.incident_id}`",
-        f"- **Title:** {report.title}",
+        f"- **Title:** {_sanitize_md_inline(report.title)}",
         f"- **Status:** `{report.status}` | **Severity:** `{report.severity}`",
-        f"- **Entity Key:** `{report.entity_key}`",
-        f"- **Primary Source IP:** `{report.primary_src_ip or 'N/A'}` | **Primary Username:** `{report.primary_username or 'N/A'}`",
+        f"- **Entity Key:** `{_sanitize_md_inline(report.entity_key)}`",
+        f"- **Primary Source IP:** `{_sanitize_md_inline(report.primary_src_ip)}` | **Primary Username:** `{_sanitize_md_inline(report.primary_username)}`",
         f"- **Time Window:** `{report.first_seen.isoformat()}` to `{report.last_seen.isoformat()}`",
         f"- **Generated At:** `{report.report_generated_at.isoformat()}`",
         "",
@@ -227,42 +237,44 @@ def render_incident_report_markdown(report: IncidentReportJson) -> str:
 
     for a in report.observed_facts["alerts"]:
         lines.append(
-            f"  - Alert `{a['alert_id']}`: `{a['detector_type']}` / `{a['detector_name']}` "
+            f"  - Alert `{a['alert_id']}`: `{_sanitize_md_inline(a['detector_type'])}` / `{_sanitize_md_inline(a['detector_name'])}` "
             f"(severity=`{a['severity']}`, confidence=`{a['confidence']}`)"
         )
 
     lines.append(f"- **Linked Normalized Events:** {report.observed_facts['linked_event_count']}")
     for e in report.observed_facts["events"]:
         lines.append(
-            f"  - Event `{e['event_id']}` (`{e['timestamp']}`): `{e['source_type']}` "
-            f"`{e['event_action']}` (`{e['outcome']}`) src=`{e['src_ip']}` user=`{e['username']}`"
+            f"  - Event `{e['event_id']}` (`{e['timestamp']}`): `{_sanitize_md_inline(e['source_type'])}` "
+            f"`{_sanitize_md_inline(e['event_action'])}` (`{_sanitize_md_inline(e['outcome'])}`) "
+            f"src=`{_sanitize_md_inline(e['src_ip'], default='None')}` user=`{_sanitize_md_inline(e['username'], default='None')}`"
         )
 
     lines.extend(["", "## 3. Threat-Intelligence Enrichment"])
     if report.threat_intelligence.get("enriched"):
         lines.append(
-            f"- **Indicator:** `{report.threat_intelligence.get('indicator')}` | "
-            f"**Reputation:** `{report.threat_intelligence.get('reputation')}` | "
-            f"**Source:** `{report.threat_intelligence.get('source')}`"
+            f"- **Indicator:** `{_sanitize_md_inline(report.threat_intelligence.get('indicator'))}` | "
+            f"**Reputation:** `{_sanitize_md_inline(report.threat_intelligence.get('reputation'))}` | "
+            f"**Source:** `{_sanitize_md_inline(report.threat_intelligence.get('source'))}`"
         )
     else:
-        lines.append(f"- {report.threat_intelligence.get('status', 'Not yet enriched')}")
+        lines.append(f"- {_sanitize_md_inline(report.threat_intelligence.get('status', 'Not yet enriched'))}")
 
     lines.extend(["", "## 4. MITRE ATT&CK Analyst Context"])
     if report.mitre_context.get("mapped"):
         for t in report.mitre_context["techniques"]:
             lines.append(
-                f"- **{t.get('technique_id')} — {t.get('name')}** ({t.get('tactic')}): {t.get('rationale')}"
+                f"- **{_sanitize_md_inline(t.get('technique_id'))} — {_sanitize_md_inline(t.get('name'))}** "
+                f"({_sanitize_md_inline(t.get('tactic'))}): {_sanitize_md_inline(t.get('rationale'))}"
             )
     else:
-        lines.append(f"- {report.mitre_context.get('status')}")
+        lines.append(f"- {_sanitize_md_inline(report.mitre_context.get('status'))}")
 
     lines.extend(
         [
             "",
             "## 5. Analyst Triage",
             f"- **Status:** `{report.analyst_triage['status']}`",
-            f"- **Notes:** {report.analyst_triage['analyst_notes']}",
+            f"- **Notes:** {_sanitize_md_inline(report.analyst_triage['analyst_notes'], default='None recorded.')}",
             "",
             "## 6. Limitations & Disclaimers",
         ]

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { getPaginationState } from "../src/utils/pagination.ts";
 import { buildAlertsQuery, buildBatchesQuery, buildEventsQuery } from "../src/utils/queryParams.ts";
-import { fetchIncidentReport } from "../src/utils/reportDownload.ts";
+import { fetchIncidentReport, sanitizeDownloadFilename } from "../src/utils/reportDownload.ts";
 import { MAX_UPLOAD_BYTES, validateUploadFile } from "../src/utils/uploadValidation.ts";
 import { MAX_ALERT_RATIONALE_LENGTH, validateAlertReview } from "../src/utils/alertReview.ts";
 
@@ -174,4 +174,36 @@ test("buildAlertsQuery and validateAlertReview handle filters and rationale rule
   const tooLong = validateAlertReview("false_positive", "a".repeat(MAX_ALERT_RATIONALE_LENGTH + 1));
   assert.equal(tooLong.valid, false);
   assert.match(tooLong.error ?? "", /2000/);
+});
+
+test("sanitizeDownloadFilename prevents path traversal and unsafe report filenames", async () => {
+  assert.equal(
+    sanitizeDownloadFilename('../../evil<script>.md', "incident-1.md"),
+    "evil_script_.md"
+  );
+  assert.equal(sanitizeDownloadFilename("..", "incident-1.md"), "incident-1.md");
+
+  const mockTraversalFetch = (async () =>
+    new Response("# Safe", {
+      status: 200,
+      headers: {
+        "Content-Type": "text/markdown",
+        "Content-Disposition": 'attachment; filename="../../sub/report?.md"',
+      },
+    })) as unknown as typeof fetch;
+
+  const res = await fetchIncidentReport("http://localhost:8000", "inc-9", "markdown", mockTraversalFetch);
+  assert.equal(res.filename, "report_.md");
+
+  const mockTimeoutFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        reject(new DOMException("Aborted", "AbortError"));
+      });
+    })) as unknown as typeof fetch;
+
+  await assert.rejects(
+    () => fetchIncidentReport("http://localhost:8000", "inc-9", "json", mockTimeoutFetch, 10),
+    /Timed out waiting for report download\./
+  );
 });

@@ -85,6 +85,8 @@ class AlertReviewRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_rationale_rules(self) -> "AlertReviewRequest":
+        if self.analyst_rationale is not None and "\x00" in self.analyst_rationale:
+            raise ValueError("analyst_rationale must not contain NUL bytes.")
         cleaned = self.analyst_rationale.strip() if self.analyst_rationale is not None else None
         self.analyst_rationale = cleaned or None
         if (

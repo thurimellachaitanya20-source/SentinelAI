@@ -20,7 +20,7 @@
 | Evidence-based MITRE ATT&CK mapping | **COMPLETE** | Local catalog v1.0 (`T1110`, `T1078`, `T1046`), evidence verification & unmapped reasons (`test_mitre_mapping.py`, browser E2E). |
 | Grounded SOC Copilot (`COPILOT_PROVIDER`) | **LOCAL-DEFAULT / OPT-IN EXTERNAL** | Defaults to deterministic `local_grounded` + TF-IDF playbooks; optional `gemini` enforces untrusted-text sanitization, strict JSON schema, citation verification, and fallback (`test_copilot.py`, browser E2E). |
 | Dashboard summary & report downloads | **COMPLETE** | Exact SQL aggregates (`alerts_by_disposition` included) + Markdown/JSON fetch-based downloads with error handling (`test_reporting.py`, `p1_ui_helpers.test.ts`, browser E2E). |
-| Security & reliability hardening | **COMPLETE (LOCAL SINGLE-ANALYST)** | `127.0.0.1` binding documented, global `SQLAlchemyError` `503` handler, least-privilege CORS, `Settings` range validation (`test_hardening.py`). |
+| Security & reliability hardening | **COMPLETE (LOCAL SINGLE-ANALYST)** | `127.0.0.1` binding documented, defensive response headers (`nosniff`, `DENY`, `no-referrer`, `no-store`), NUL-byte (`0x00`) isolation, `source_name` length clamping, Markdown report inline sanitization, Gemini `x-goog-api-key` header transport, frontend `Content-Disposition` sanitization + timeout, global `SQLAlchemyError` `503` handler, least-privilege CORS, `Settings` range validation (`test_hardening.py`, `test_copilot.py`, `p1_ui_helpers.test.ts`). |
 | Real-dataset `CIC-IDS2017` evaluation | **EXPERIMENTAL ONLY** | Separate scripts & artifacts (`BENIGN`, `DDoS`, `PortScan` Friday subset only; 4 features in microseconds; quarantined `227` conflict vectors; **not integrated** into live runtime). |
 | Multi-user Auth / RBAC / Live Collectors | **NOT IMPLEMENTED** | Out of scope for local single-analyst v1; requires authentication design before any non-loopback deployment. |
 
@@ -38,8 +38,8 @@
 
 ## 3. Known Limitations
 
-1. **Test Stubs vs Live PostgreSQL:** Standard backend tests (`60` tests) run offline against in-memory SQLAlchemy session stubs (`1` live PostgreSQL roundtrip test skipped unless `SENTINELAI_TEST_DATABASE_URL` is set), while `test_postgres_integration.py` verifies real PostgreSQL schema/migrations/constraints against `sentinelai_test`.
-2. **Frontend Test Framework:** Automated Node unit tests (`7` tests) cover pure utility modules (`pagination`, `queryParams`, `reportDownload`, `uploadValidation`, `alertReview`); DOM rendering is verified via `tsc -b`, Vite production build, and live browser E2E testing rather than React Testing Library.
+1. **Test Stubs vs Live PostgreSQL:** Standard backend tests (`65` tests) run offline against in-memory SQLAlchemy session stubs (`1` live PostgreSQL roundtrip test skipped unless `SENTINELAI_TEST_DATABASE_URL` is set), while `test_postgres_integration.py` verifies real PostgreSQL schema/migrations/constraints against `sentinelai_test`.
+2. **Frontend Test Framework:** Automated Node unit tests (`8` tests) cover pure utility modules (`pagination`, `queryParams`, `reportDownload`, `uploadValidation`, `alertReview`); DOM rendering is verified via `tsc -b`, Vite production build, and live browser E2E testing rather than React Testing Library.
 3. **Synthetic Runtime ML:** `rf_nids_v1` trains on generated synthetic distributions and uses seconds-scale durations plus `src_port`.
 4. **Experimental `CIC-IDS2017` Subset:** Covers only Friday-afternoon `DDoS` + `PortScan` + `BENIGN`. `MachineLearningCVE` omits `Flow ID`, IPs, `Source Port`, and `Timestamp`, so stratified holdout splitting after deduplication still cannot prevent correlated capture-session leakage.
 5. **Single-Analyst Loopback Scope:** No login, session auth, or multi-tenant isolation; must bind strictly to `127.0.0.1` (and Alert Review audit rows record timestamps and disposition/rationale deltas without inventing user identity).
@@ -52,8 +52,8 @@
 - [x] Synthetic `rf_nids_v1` (`nids_rf_v1.joblib`, `feature_schema.json`, `metrics.json`) untouched and verified.
 - [x] Experimental `CIC-IDS2017` artifacts (`*_cicids2017*`) kept completely isolated and verified rejected by runtime 5-feature `NidsMLDetector`.
 - [x] Alembic head (`0005_add_alert_review_audit`) verified offline and applied cleanly to `sentinelai_test`.
-- [x] Full backend test suite (`pytest`, including `test_postgres_integration.py` on `sentinelai_test`) passes (`61 passed`).
-- [x] Frontend TypeScript compilation, Vite production build, Node helper tests (`7 passed`), and live browser E2E walkthrough pass cleanly.
+- [x] Full backend test suite (`pytest`, including `test_postgres_integration.py` on `sentinelai_test`) passes (`66 passed`).
+- [x] Frontend TypeScript compilation, Vite production build, Node helper tests (`8 passed`), and live browser E2E walkthrough pass cleanly.
 - [ ] Apply `alembic upgrade head` (`0005_add_alert_review_audit`) to `sentinelai` / `sentinelai_demo` when ready to upgrade those databases for live runtime use.
 
 ---
@@ -62,10 +62,10 @@
 
 - **Verification Posture:** SentinelAI is **locally verified and demo-ready within its stated scope**. It is **not** claimed to be deployed, production-ready, or validated on real-world production NIDS traffic.
 - **Verified Automated & E2E Checks:**
-  - Backend unit/stub/fixture suite (`SENTINELAI_TEST_DATABASE_URL` unset): `60 passed` (`1` live PostgreSQL integration test skipped).
+  - Backend unit/stub/fixture suite (`SENTINELAI_TEST_DATABASE_URL` unset): `65 passed` (`1` live PostgreSQL integration test skipped).
   - Live PostgreSQL integration suite (`tests/test_postgres_integration.py` on `sentinelai_test`): `2 passed`.
-  - Full backend `pytest` suite against `sentinelai_test`: `61 passed, 0 failed, 0 skipped`.
-  - Frontend Node utility tests (`npm test`): `7 passed, 0 failed`; TypeScript/Vite build (`npm run build`): passed cleanly.
+  - Full backend `pytest` suite against `sentinelai_test`: `66 passed, 0 failed, 0 skipped`.
+  - Frontend Node utility tests (`npm test`): `8 passed, 0 failed`; TypeScript/Vite build (`npm run build`): passed cleanly.
   - Browser E2E verification (`http://localhost:5173` → `127.0.0.1:8000` on `sentinelai_test`): all workflows passed (health, Overview counts + disposition breakdown, auth/NIDS uploads & line errors, Alert Review dispositions/rationale/history/no-op/filter/refresh persistence, Threat Intel enrichment, MITRE ATT&CK mapping, Copilot citations, and Markdown/JSON report downloads).
 - **Current Migration Revision & Explicit Limitations:**
   - `sentinelai_test` is migrated to `0005_add_alert_review_audit`; `sentinelai` and `sentinelai_demo` remain untouched at `0004_add_threat_intel_cache` and require a deliberate `alembic upgrade head` before running the updated backend against them.

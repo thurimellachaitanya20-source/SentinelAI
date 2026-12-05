@@ -53,7 +53,18 @@ def ingest_log_file(
             detail=f"Uploaded file exceeds maximum allowed size of {MAX_UPLOAD_BYTES} bytes (10 MB).",
         )
 
-    effective_source_name = (source_name or "").strip() or safe_name
+    raw_source_name = (source_name or "").strip()
+    if "\x00" in raw_source_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="source_name must not contain NUL (0x00) bytes.",
+        )
+    if len(raw_source_name) > 128:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="source_name must be 128 characters or fewer.",
+        )
+    effective_source_name = raw_source_name or safe_name[:128]
 
     try:
         if ext == ".csv":

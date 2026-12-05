@@ -193,3 +193,82 @@ def test_demo_attack_scenario_file_isolated_e2e_verified(client):
     rep = client.get(f"/api/v1/incidents/{inc_id}/report?format=markdown")
     assert rep.status_code == 200
     assert "203.0.113.10" in rep.text
+
+
+def test_security_headers_attached_to_api_and_health_responses(client):
+    db = InMemoryE2EDB()
+    app.dependency_overrides[get_db] = lambda: db
+
+    res_api = client.get("/api/v1/incidents")
+    assert res_api.status_code == 200
+    assert res_api.headers.get("x-content-type-options") == "nosniff"
+    assert res_api.headers.get("x-frame-options") == "DENY"
+    assert res_api.headers.get("referrer-policy") == "no-referrer"
+    assert res_api.headers.get("cache-control") == "no-store"
+
+
+def test_ingest_rejects_nul_byte_rows_per_row_and_long_filenames_clamp_source_name(client):
+    db = InMemoryE2EDB()
+    app.dependency_overrides[get_db] = lambda: db
+
+    payload = (
+        '{"timestamp":"2026-12-04T12:00:00Z","event_action":"login_failed","username":"alice"}\n'
+        '{"timestamp":"2026-12-04T12:00:05Z","event_action":"login_failed","username":"bad\\u0000user"}\n'
+    ).encode("utf-8")
+    long_name = ("a" * 200) + ".jsonl"
+
+    up = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": (long_name, payload, "application/x-ndjson")},
+        data={"source_type": "auth"},
+    )
+    assert up.status_code == 201
+    body = up.json()
+    assert body["total_records"] == 2
+    assert body["parsed_records"] == 1
+    assert body["failed_records"] == 1
+    assert "NUL" in body["errors"][0]["error"]
+    assert len(db.events) == 1
+    assert len(db.events[0].source_name) == 128
+
+    bad_src = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("ok.jsonl", payload[:86], "application/x-ndjson")},
+        data={"source_type": "auth", "source_name": "s" * 129},
+    )
+    assert bad_src.status_code == 400
+
+
+def test_schemas_reject_nul_bytes_and_whitespace_only_copilot_question(client):
+    from app.schemas.copilot import CopilotRequest
+    from app.schemas.detection import AlertReviewRequest
+    from app.schemas.incident import IncidentUpdateRequest
+
+    with pytest.raises(ValidationError):
+        AlertReviewRequest(disposition="true_positive", analyst_rationale="bad\x00note")
+
+    with pytest.raises(ValidationError):
+        IncidentUpdateRequest(analyst_notes="bad\x00note")
+
+    with pytest.raises(ValidationError):
+        CopilotRequest(question="   ")
+
+    with pytest.raises(ValidationError):
+        CopilotRequest(question="why\x00now")
+
+
+def test_markdown_report_sanitizes_untrusted_inline_injection(client):
+    from tests.test_reporting import InMemoryReportingDB, _sample_incident_bundle
+
+    inc, alert, ev = _sample_incident_bundle(with_ti=False)
+    ev.username = "admin`\n# Injected Heading <script>alert(1)</script>"
+    inc.analyst_notes = "Reviewed\n- [fake](https://evil.example) <img src=x>"
+    db = InMemoryReportingDB(inc, [alert], [ev])
+    app.dependency_overrides[get_db] = lambda: db
+
+    rep = client.get(f"/api/v1/incidents/{inc.id}/report?format=markdown")
+    assert rep.status_code == 200
+    md = rep.text
+    assert "<script>" not in md
+    assert "<img" not in md
+    assert "\n# Injected Heading" not in md

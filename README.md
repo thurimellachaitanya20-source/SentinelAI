@@ -167,7 +167,7 @@ Then run the offline suite:
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-- **Observed result (with `SENTINELAI_TEST_DATABASE_URL` unset):** `60 passed, 1 skipped` (includes offline Alembic head verification).
+- **Observed result (with `SENTINELAI_TEST_DATABASE_URL` unset):** `65 passed, 1 skipped` (includes offline Alembic head verification).
 - **Coverage boundary:** Core API and pipeline tests (`test_ingest.py`, `test_detection.py`, `test_correlation.py`, `test_e2e_pipeline.py`, etc.) run against in-memory SQLAlchemy stubs rather than a live PostgreSQL server; `test_real_ml_pipeline.py` uses isolated synthetic CSV fixtures.
 
 ### Opt-In Live PostgreSQL Integration Test (`*_test` DB Only)
@@ -178,7 +178,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest tests/test_postgres_integration.py -v
 ```
 - Enforces an explicit `*_test` database name guard (refuses to run against `sentinelai` or `sentinelai_demo`).
-- When previously run against migrated `sentinelai_test`, both `test_postgres_integration.py` checks passed (`61 passed` across the full `pytest` suite).
+- When run against migrated `sentinelai_test`, both `test_postgres_integration.py` checks passed (`66 passed` across the full `pytest` suite).
 
 ### Frontend Unit Tests & Production Build
 ```powershell
@@ -186,7 +186,7 @@ cd frontend
 npm test
 npm run build
 ```
-- **`npm test`:** Runs built-in `node --test` on `tests/p1_ui_helpers.test.ts` (`7 passed`: pagination, query parameter encoding, upload validation, alert review rationale validation, and Markdown/JSON report download helpers).
+- **`npm test`:** Runs built-in `node --test` on `tests/p1_ui_helpers.test.ts` (`8 passed`: pagination, query parameter encoding, upload validation, alert review rationale validation, and sanitized/timed-out Markdown/JSON report download helpers).
 - **`npm run build`:** Runs `tsc -b && vite build`. Rendered React DOM behavior is verified via TypeScript compilation, Vite bundling, and manual local browser E2E testing rather than React Testing Library.
 
 ### Automated CI (`.github/workflows/ci.yml`)

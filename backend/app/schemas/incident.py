@@ -3,7 +3,7 @@ from enum import Enum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.detection import AlertRead, AlertSeverity
 
@@ -67,6 +67,13 @@ class IncidentUpdateRequest(BaseModel):
 
     status: IncidentStatus | None = None
     analyst_notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("analyst_notes")
+    @classmethod
+    def _reject_nul_in_notes(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("analyst_notes must not contain NUL bytes.")
+        return value
 
 
 class CorrelateRequest(BaseModel):

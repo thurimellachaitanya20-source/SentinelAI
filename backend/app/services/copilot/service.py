@@ -267,7 +267,11 @@ def _call_gemini_opt_in(
 
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
-            resp = client.post(url, params={"key": api_key}, json=body)
+            resp = client.post(
+                url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=body,
+            )
         if resp.status_code >= 400:
             return None, f"External Gemini API returned HTTP {resp.status_code}; fell back to local_grounded."
         candidates = resp.json().get("candidates", [])
