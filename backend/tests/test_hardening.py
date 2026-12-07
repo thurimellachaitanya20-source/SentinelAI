@@ -272,3 +272,37 @@ def test_markdown_report_sanitizes_untrusted_inline_injection(client):
     assert "<script>" not in md
     assert "<img" not in md
     assert "\n# Injected Heading" not in md
+
+
+def test_demo_boundary_loopback_launch_cors_and_vite_defaults():
+    from fastapi.middleware.cors import CORSMiddleware
+
+    repo_root = Path(__file__).resolve().parents[2]
+    doc_paths = [
+        repo_root / "README.md",
+        repo_root / "docs" / "DEMO_GUIDE.md",
+        repo_root / "docs" / "DEMO_REHEARSAL.md",
+        repo_root / "docs" / "PRESENTATION_NOTES.md",
+        repo_root / "docs" / "presentation" / "LIVE_DEMO_SCRIPT.md",
+    ]
+    uvicorn_lines = []
+    for doc in doc_paths:
+        for line in doc.read_text(encoding="utf-8").splitlines():
+            if "uvicorn" in line and "app.main:app" in line:
+                uvicorn_lines.append((doc.name, line.strip()))
+                assert "--host 127.0.0.1" in line
+                assert "0.0.0.0" not in line
+    assert len(uvicorn_lines) >= 5
+
+    default_settings = Settings(_env_file=None)
+    assert default_settings.cors_origin_list == ["http://localhost:5173"]
+    assert "*" not in default_settings.cors_origin_list
+
+    cors_mw = next(m for m in app.user_middleware if m.cls is CORSMiddleware)
+    assert cors_mw.kwargs["allow_credentials"] is False
+    assert "*" not in cors_mw.kwargs["allow_origins"]
+    assert "*" not in cors_mw.kwargs["allow_methods"]
+
+    vite_cfg = (repo_root / "frontend" / "vite.config.ts").read_text(encoding="utf-8")
+    assert "0.0.0.0" not in vite_cfg
+    assert "host: true" not in vite_cfg

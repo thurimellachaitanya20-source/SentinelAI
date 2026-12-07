@@ -1,6 +1,8 @@
+import io
 import json
 import re
 from pathlib import Path
+from typing import BinaryIO
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -10,7 +12,15 @@ from sqlalchemy.orm import Session
 from app.db.models import IngestionBatch, NormalizedEvent
 from app.schemas.event import SourceType
 from app.schemas.ingest import IngestUploadResponse
-from app.services.ingestion.parsers import ParseResult, parse_csv, parse_jsonl
+from app.services.ingestion.parsers import (
+    BoundedBinaryReader,
+    MAX_RECORD_CHARS,
+    MAX_RECORDS_PER_BATCH,
+    ParseStats,
+    UploadTooLargeError,
+    stream_csv_chunks,
+    stream_jsonl_chunks,
+)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 ALLOWED_EXTENSIONS = {".csv", ".jsonl", ".ndjson"}
@@ -28,29 +38,21 @@ def ingest_log_file(
     db: Session,
     *,
     filename: str | None,
-    content: bytes,
+    content: bytes | None = None,
+    stream: BinaryIO | None = None,
     source_type: SourceType,
     source_name: str | None = None,
+    max_upload_bytes: int = MAX_UPLOAD_BYTES,
+    max_records: int = MAX_RECORDS_PER_BATCH,
+    max_record_chars: int = MAX_RECORD_CHARS,
 ) -> IngestUploadResponse:
-    """Validate, parse, and transactionally persist an uploaded CSV or JSONL log file."""
+    """Validate, stream-parse, and transactionally persist an uploaded CSV or JSONL log file."""
     safe_name = sanitize_filename(filename)
     ext = Path(safe_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported file extension '{ext or 'none'}'. Allowed: .csv, .jsonl, .ndjson",
-        )
-
-    if len(content) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty.",
-        )
-
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Uploaded file exceeds maximum allowed size of {MAX_UPLOAD_BYTES} bytes (10 MB).",
         )
 
     raw_source_name = (source_name or "").strip()
@@ -66,43 +68,76 @@ def ingest_log_file(
         )
     effective_source_name = raw_source_name or safe_name[:128]
 
-    try:
-        if ext == ".csv":
-            parsed: ParseResult = parse_csv(
-                content, source_type=source_type, source_name=effective_source_name
+    if stream is None:
+        if content is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is empty.",
             )
-        else:
-            parsed = parse_jsonl(
-                content, source_type=source_type, source_name=effective_source_name
+        if len(content) == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is empty.",
             )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
-        ) from exc
+        if len(content) > max_upload_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Uploaded file exceeds maximum allowed size of {max_upload_bytes} bytes (10 MB).",
+            )
+        source_stream: BinaryIO = io.BytesIO(content)
+    else:
+        if source_stream_size := (
+            stream.seek(0, io.SEEK_END) if getattr(stream, "seekable", lambda: False)() else None
+        ):
+            stream.seek(0)
+            if source_stream_size > max_upload_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"Uploaded file exceeds maximum allowed size of {max_upload_bytes} bytes (10 MB).",
+                )
+        elif getattr(stream, "seekable", lambda: False)():
+            stream.seek(0)
+        source_stream = stream
 
-    if parsed.total_records == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file contains no log records.",
-        )
-
+    bounded_stream = BoundedBinaryReader(source_stream, max_upload_bytes)
+    stats = ParseStats()
     batch_id = uuid4()
     batch = IngestionBatch(
         id=batch_id,
         filename=safe_name,
         source_type=source_type.value,
-        total_records=parsed.total_records,
-        parsed_records=parsed.parsed_records,
-        failed_records=parsed.failed_records,
+        total_records=0,
+        parsed_records=0,
+        failed_records=0,
+    )
+
+    chunk_iter = (
+        stream_csv_chunks(
+            bounded_stream,
+            source_type=source_type,
+            source_name=effective_source_name,
+            stats=stats,
+            chunk_size=CHUNK_SIZE,
+            max_records=max_records,
+            max_record_chars=max_record_chars,
+        )
+        if ext == ".csv"
+        else stream_jsonl_chunks(
+            bounded_stream,
+            source_type=source_type,
+            source_name=effective_source_name,
+            stats=stats,
+            chunk_size=CHUNK_SIZE,
+            max_records=max_records,
+            max_record_chars=max_record_chars,
+        )
     )
 
     try:
         db.add(batch)
         db.flush()
 
-        for idx in range(0, len(parsed.events), CHUNK_SIZE):
-            chunk = parsed.events[idx : idx + CHUNK_SIZE]
+        for chunk in chunk_iter:
             orm_events = [
                 NormalizedEvent(
                     batch_id=batch_id,
@@ -128,8 +163,38 @@ def ingest_log_file(
                 for ev in chunk
             ]
             db.add_all(orm_events)
+            db.flush()
 
+        if bounded_stream.bytes_read == 0:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is empty.",
+            )
+
+        if stats.total_records == 0:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file contains no log records.",
+            )
+
+        batch.total_records = stats.total_records
+        batch.parsed_records = stats.parsed_records
+        batch.failed_records = stats.failed_records
         db.commit()
+    except UploadTooLargeError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=str(exc),
+        ) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(
@@ -141,8 +206,8 @@ def ingest_log_file(
         batch_id=batch_id,
         filename=safe_name,
         source_type=source_type,
-        total_records=parsed.total_records,
-        parsed_records=parsed.parsed_records,
-        failed_records=parsed.failed_records,
-        errors=parsed.errors,
+        total_records=stats.total_records,
+        parsed_records=stats.parsed_records,
+        failed_records=stats.failed_records,
+        errors=stats.errors,
     )

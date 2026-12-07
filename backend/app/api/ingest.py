@@ -6,7 +6,7 @@ from app.db.models import IngestionBatch
 from app.db.session import get_db
 from app.schemas.event import SourceType
 from app.schemas.ingest import IngestionBatchRead, IngestUploadResponse, PaginatedBatchesResponse
-from app.services.ingestion.service import MAX_UPLOAD_BYTES, ingest_log_file
+from app.services.ingestion.service import ingest_log_file
 
 router = APIRouter(prefix="/ingest", tags=["ingestion"])
 
@@ -16,24 +16,18 @@ router = APIRouter(prefix="/ingest", tags=["ingestion"])
     response_model=IngestUploadResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def upload_log_file(
+def upload_log_file(
     file: UploadFile = File(...),
     source_type: SourceType = Form(...),
     source_name: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ) -> IngestUploadResponse:
     """Upload a synthetic CSV or JSONL log file, normalize valid events, and persist them."""
-    # Read at most MAX_UPLOAD_BYTES + 1 bytes to enforce the 10 MB limit safely.
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Uploaded file exceeds maximum allowed size of {MAX_UPLOAD_BYTES} bytes (10 MB).",
-        )
+    file.file.seek(0)
     return ingest_log_file(
         db,
         filename=file.filename,
-        content=content,
+        stream=file.file,
         source_type=source_type,
         source_name=source_name,
     )

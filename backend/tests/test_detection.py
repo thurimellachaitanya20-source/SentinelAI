@@ -387,15 +387,33 @@ def test_ml_detector_rejects_out_of_range_features_and_incompatible_model(client
     assert res.skipped_events == 3
 
     # Train an isolated 4-feature dummy classifier to simulate accidental CIC-IDS2017 model loading
+    import json as json_lib
     import joblib
     from sklearn.ensemble import RandomForestClassifier
+
+    (tmp_path / "feature_schema.json").write_text(
+        json_lib.dumps(
+            {
+                "model_name": "rf_nids_v1",
+                "features": [
+                    "flow_duration",
+                    "total_fwd_packets",
+                    "total_bwd_packets",
+                    "dst_port",
+                    "src_port",
+                ],
+                "target": "is_suspicious",
+            }
+        ),
+        encoding="utf-8",
+    )
 
     clf_4f = RandomForestClassifier(n_estimators=5, random_state=42)
     clf_4f.fit([[1.0, 2.0, 3.0, 80.0], [10.0, 20.0, 1.0, 4444.0]], [0, 1])
     bad_model_path = tmp_path / "wrong_4f.joblib"
     joblib.dump(clf_4f, bad_model_path)
 
-    mismatch_detector = NidsMLDetector(model_path=bad_model_path)
+    mismatch_detector = NidsMLDetector(model_path=bad_model_path, allowed_dir=tmp_path)
     valid_ev = _make_nids_event(
         ml_features={"flow_duration": 15.0, "total_fwd_packets": 900, "total_bwd_packets": 1},
         dst_port=4444,
@@ -512,16 +530,30 @@ def test_alert_review_transitions_audit_history_filtering_and_rollback(client):
     assert b1["review_history"][0]["new_disposition"] == "true_positive"
     assert b1["review_history"][0]["previous_rationale"] is None
     assert b1["review_history"][0]["new_rationale"] == "Confirmed unauthorized SSH attempt"
+    assert b1["review_history"][0]["changed_at"] is not None
     first_reviewed_at = b1["reviewed_at"]
 
-    # 5. No-op update must NOT create an audit row or change reviewed_at
+    # 5. No-op updates (exact or whitespace-trimmed equivalent) must NOT create an audit row or change reviewed_at
     r_noop = client.patch(
         f"/api/v1/alerts/{auth_alert_id}/review",
-        json={"disposition": "true_positive", "analyst_rationale": "Confirmed unauthorized SSH attempt"},
+        json={"disposition": "true_positive", "analyst_rationale": "  Confirmed unauthorized SSH attempt  "},
     )
     assert r_noop.status_code == 200
     assert len(r_noop.json()["review_history"]) == 1
     assert r_noop.json()["reviewed_at"] == first_reviewed_at
+
+    # Updating only rationale creates one new history entry with exact previous and new values
+    r_rat_change = client.patch(
+        f"/api/v1/alerts/{auth_alert_id}/review",
+        json={"disposition": "true_positive", "analyst_rationale": "Confirmed SSH brute-force via 203.0.113.10"},
+    )
+    assert r_rat_change.status_code == 200
+    rc_hist = r_rat_change.json()["review_history"]
+    assert len(rc_hist) == 2
+    assert rc_hist[1]["previous_disposition"] == "true_positive"
+    assert rc_hist[1]["new_disposition"] == "true_positive"
+    assert rc_hist[1]["previous_rationale"] == "Confirmed unauthorized SSH attempt"
+    assert rc_hist[1]["new_rationale"] == "Confirmed SSH brute-force via 203.0.113.10"
 
     # 6. Transition true_positive -> false_positive -> needs_review clears reviewed_at
     r2 = client.patch(
@@ -586,3 +618,101 @@ def test_alert_review_transitions_audit_history_filtering_and_rollback(client):
     assert r_fail.status_code == 503
     assert fail_db.rolled_back is True
     assert "db write error" not in r_fail.text
+
+
+def test_ml_detector_rejects_unapproved_paths_without_calling_joblib_load(monkeypatch, tmp_path):
+    from app.services.detection import ml_detector as ml_mod
+
+    load_calls = {"count": 0}
+
+    def forbid_load(*args, **kwargs):
+        load_calls["count"] += 1
+        raise AssertionError("joblib.load must not be called for unapproved or missing-schema paths!")
+
+    monkeypatch.setattr(ml_mod.joblib, "load", forbid_load)
+
+    outside_file = tmp_path / "nids_rf_v1.joblib"
+    outside_file.write_bytes(b"placeholder")
+
+    for bad_path in (
+        outside_file,
+        "../../outside/nids_rf_v1.joblib",
+        "../ml/artifacts/nids_rf_cicids2017_binary.joblib",
+    ):
+        det = NidsMLDetector(model_path=bad_path)
+        meta = det.get_model_metadata()
+        assert meta["status"] == "unavailable"
+        assert meta["schema_verified"] is False
+        assert meta["warning"] == "ML model artifact is unavailable."
+
+    assert load_calls["count"] == 0
+
+
+def test_ml_detector_rejects_missing_corrupt_and_metadata_mismatched_artifacts(tmp_path):
+    import json as json_lib
+    import joblib
+    from sklearn.linear_model import LogisticRegression
+
+    valid_schema = {
+        "model_name": "rf_nids_v1",
+        "features": [
+            "flow_duration",
+            "total_fwd_packets",
+            "total_bwd_packets",
+            "dst_port",
+            "src_port",
+        ],
+        "target": "is_suspicious",
+    }
+    model_path = tmp_path / "nids_rf_v1.joblib"
+
+    # 1. Missing artifact -> safe unavailable
+    det_missing = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    assert det_missing.get_model_metadata()["status"] == "unavailable"
+
+    # 2. Empty file -> invalid
+    model_path.write_bytes(b"")
+    det_empty = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    assert det_empty.get_model_metadata()["status"] == "unavailable"
+
+    # 3. Missing feature_schema.json -> rejected before joblib.load
+    model_path.write_bytes(b"non-empty-placeholder")
+    det_no_schema = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    meta_no_schema = det_no_schema.get_model_metadata()
+    assert meta_no_schema["status"] == "unavailable"
+    assert "schema" in (meta_no_schema["warning"] or "").lower()
+
+    # 4. Metadata mismatch in metrics.json -> rejected before joblib.load
+    schema_path = tmp_path / "feature_schema.json"
+    metrics_path = tmp_path / "metrics.json"
+    schema_path.write_text(json_lib.dumps(valid_schema), encoding="utf-8")
+    metrics_path.write_text(
+        json_lib.dumps({"model_name": "wrong_model", "dataset_type": "real", "algorithm": "MLP"}),
+        encoding="utf-8",
+    )
+    det_bad_meta = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    assert det_bad_meta.get_model_metadata()["status"] == "unavailable"
+
+    # 5. Corrupt/non-joblib bytes with valid metadata -> safe fallback
+    metrics_path.write_text(
+        json_lib.dumps(
+            {
+                "model_name": "rf_nids_v1",
+                "dataset_type": "synthetic_only",
+                "algorithm": "RandomForestClassifier",
+            }
+        ),
+        encoding="utf-8",
+    )
+    model_path.write_bytes(b"corrupt-bytes-not-joblib")
+    det_corrupt = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    assert det_corrupt.get_model_metadata()["status"] == "unavailable"
+
+    # 6. Wrong estimator class (LogisticRegression instead of RandomForestClassifier) -> rejected
+    lr = LogisticRegression()
+    lr.fit([[1.0, 2.0, 3.0, 80.0, 50000.0], [10.0, 20.0, 1.0, 4444.0, 55555.0]], [0, 1])
+    joblib.dump(lr, model_path)
+    det_wrong_type = NidsMLDetector(model_path=model_path, allowed_dir=tmp_path)
+    meta_wrong = det_wrong_type.get_model_metadata()
+    assert meta_wrong["status"] == "unavailable"
+    assert "estimator type" in (meta_wrong["warning"] or "").lower()

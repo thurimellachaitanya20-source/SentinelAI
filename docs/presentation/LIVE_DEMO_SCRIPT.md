@@ -61,7 +61,7 @@
   - Status banner confirms: `"Alert review and audit history saved."`
   - **Alert Disposition Counts** update immediately across the full dataset.
   - **Review Audit History (1)** displays: `Needs Review → True Positive — Rationale: "Verified 5 failed SSH logins..."` with a timestamp.
-- **What to Say:** *"The analyst classifies the alert with a required rationale. SentinelAI records an immutable audit history entry in PostgreSQL without automatically overwriting the incident score."*
+- **What to Say:** *"The analyst classifies the alert with a required rationale. SentinelAI records an application-level review history entry in PostgreSQL without automatically overwriting the incident score."*
 
 ---
 

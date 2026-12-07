@@ -7,8 +7,13 @@ from sqlalchemy.exc import OperationalError
 from app.db.models import IngestionBatch, NormalizedEvent
 from app.db.session import get_db
 from app.main import app
-from app.services.ingestion.parsers import MAX_ERROR_DETAILS, MAX_RAW_PREVIEW_CHARS
-from app.services.ingestion.service import MAX_UPLOAD_BYTES
+from app.services.ingestion.parsers import (
+    MAX_ERROR_DETAILS,
+    MAX_RAW_PREVIEW_CHARS,
+    MAX_RECORD_CHARS,
+    MAX_RECORDS_PER_BATCH,
+)
+from app.services.ingestion.service import MAX_UPLOAD_BYTES, ingest_log_file
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "data" / "synthetic"
 
@@ -273,3 +278,116 @@ def test_upload_strips_csv_headers_omits_non_finite_features_and_rejects_malform
     assert resp_jsonl.status_code == 201
     assert resp_jsonl.json()["parsed_records"] == 0
     assert resp_jsonl.json()["failed_records"] == 1
+
+
+class FailingFlushEventsDB(InMemoryIngestDB):
+    """Stub session that accepts batch flush but fails when flushing normalized events."""
+
+    def flush(self) -> None:
+        if self.events:
+            raise OperationalError("INSERT INTO normalized_events", {}, Exception("write failed"))
+
+
+def test_upload_rejects_excessive_record_count_and_rolls_back(client):
+    db = InMemoryIngestDB()
+    app.dependency_overrides[get_db] = lambda: db
+
+    too_many_jsonl = b"{}\n" * (MAX_RECORDS_PER_BATCH + 1)
+    resp = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("many.jsonl", too_many_jsonl, "application/x-ndjson")},
+        data={"source_type": "auth"},
+    )
+    assert resp.status_code == 400
+    assert str(MAX_RECORDS_PER_BATCH) in resp.json()["detail"]
+    assert db.rolled_back is True
+    assert db.batches == []
+    assert db.events == []
+
+    # Verify CSV record-count limit via direct service call with bounded max_records
+    import pytest
+    from fastapi import HTTPException
+    from app.schemas.event import SourceType
+
+    db_csv = InMemoryIngestDB()
+    csv_rows = b"timestamp,event_action\n" + (b"2026-12-04T10:00:00Z,login_failed\n" * 6)
+    with pytest.raises(HTTPException) as exc_info:
+        ingest_log_file(
+            db_csv,
+            filename="many.csv",
+            content=csv_rows,
+            source_type=SourceType.AUTH,
+            max_records=5,
+        )
+    assert exc_info.value.status_code == 400
+    assert db_csv.rolled_back is True
+    assert db_csv.batches == []
+
+
+def test_upload_rejects_oversized_individual_record_in_jsonl_and_csv(client):
+    db = InMemoryIngestDB()
+    app.dependency_overrides[get_db] = lambda: db
+
+    oversized_jsonl = (
+        b'{"timestamp":"2026-12-04T10:00:00Z","event_action":"login_failed","username":"alice"}\n'
+        + b'{"timestamp":"2026-12-04T10:00:01Z","event_action":"login_failed","raw_log":"'
+        + (b"A" * (MAX_RECORD_CHARS + 100))
+        + b'"}\n'
+    )
+    resp_jsonl = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("long_line.jsonl", oversized_jsonl, "application/x-ndjson")},
+        data={"source_type": "auth"},
+    )
+    assert resp_jsonl.status_code == 400
+    assert str(MAX_RECORD_CHARS) in resp_jsonl.json()["detail"]
+    assert db.rolled_back is True
+    assert db.batches == []
+    assert db.events == []
+
+    db2 = InMemoryIngestDB()
+    app.dependency_overrides[get_db] = lambda: db2
+    oversized_csv = (
+        b"timestamp,event_action,username\n"
+        b"2026-12-04T10:00:00Z,login_failed," + (b"B" * (MAX_RECORD_CHARS + 100)) + b"\n"
+    )
+    resp_csv = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("long_row.csv", oversized_csv, "text/csv")},
+        data={"source_type": "auth"},
+    )
+    assert resp_csv.status_code == 400
+    assert str(MAX_RECORD_CHARS) in resp_csv.json()["detail"]
+    assert db2.rolled_back is True
+    assert db2.batches == []
+
+
+def test_upload_rejects_invalid_utf8_and_rolls_back_on_event_flush_failure(client):
+    db = InMemoryIngestDB()
+    app.dependency_overrides[get_db] = lambda: db
+
+    bad_utf8 = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("bad_utf8.jsonl", b"\xff\xfe\xfd\n", "application/x-ndjson")},
+        data={"source_type": "auth"},
+    )
+    assert bad_utf8.status_code == 400
+    assert "UTF-8" in bad_utf8.json()["detail"]
+    assert db.rolled_back is True
+    assert db.batches == []
+
+    db_fail = FailingFlushEventsDB()
+    app.dependency_overrides[get_db] = lambda: db_fail
+    valid_line = (
+        b'{"timestamp":"2026-12-04T10:00:00Z","src_ip":"192.168.1.10",'
+        b'"event_action":"login_failed","outcome":"failure"}\n'
+    )
+    fail_resp = client.post(
+        "/api/v1/ingest/upload",
+        files={"file": ("valid.jsonl", valid_line, "application/x-ndjson")},
+        data={"source_type": "auth"},
+    )
+    assert fail_resp.status_code == 500
+    assert db_fail.rolled_back is True
+    assert db_fail.batches == []
+    assert db_fail.events == []

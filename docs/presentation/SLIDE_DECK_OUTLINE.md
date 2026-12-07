@@ -57,7 +57,7 @@ flowchart LR
 ## Slide 5: End-to-End SOC Workflow
 1. **Ingest:** Upload `.csv`, `.jsonl`, or `.ndjson` (`<= 10 MB`) → validate CSES fields, isolate malformed/NUL rows (`<= 50` row errors reported per batch).
 2. **Detect:** Run `rule_auth` + `ml_nids` with `dedup_key` idempotency so re-running never creates duplicate alerts.
-3. **Review (Analyst Alert Review):** Triage alerts as `Needs Review`, `True Positive`, or `False Positive` with mandatory rationale for TP/FP and append-only `alert_review_history`.
+3. **Review (Analyst Alert Review):** Triage alerts as `Needs Review`, `True Positive`, or `False Positive` with mandatory rationale for TP/FP and application-level `alert_review_history`.
 4. **Correlate & Score:** Group alerts using a fixed 15-minute anchor window (`ip:<src_ip>` / `user:<username>`) and compute an explainable `0–100` heuristic triage priority score.
 5. **Enrich & Investigate:** Apply local RFC 5737 Threat Intel (24h DB cache), evidence-verified MITRE ATT&CK mapping, and single-turn Grounded SOC Copilot.
 6. **Export:** Download sanitized Markdown (`.md`) or structured JSON (`.json`) incident reports.
@@ -87,8 +87,8 @@ flowchart LR
 
 ## Slide 8: Testing, Reproducibility & CI Verification
 - **Backend Automated Tests (`pytest`):**
-  - `65 passed, 1 skipped` offline (in-memory SQLAlchemy stubs, ingestion/hardening/Copilot/MITRE/ML-isolation tests, offline Alembic head check).
-  - `2 passed` live PostgreSQL integration tests (`tests/test_postgres_integration.py` on `sentinelai_test` → `66 passed` full suite).
+  - `71 passed, 1 skipped` offline (in-memory SQLAlchemy stubs, streaming upload limits, model path/schema hardening, Copilot, MITRE, loopback/CORS boundary checks, offline Alembic head check).
+  - Live PostgreSQL integration test (`tests/test_postgres_integration.py`): skipped in offline runs / not yet re-run after latest hardening changes (previously `2 passed` on `sentinelai_test` at `v1.0.0-demo`).
 - **Frontend Tests & Build:**
   - `8 passed` (`npm test` using `node --test` on TypeScript helper utilities) + `tsc -b && vite build` passed (`0` production `npm audit` vulnerabilities).
 - **Fresh-Clone & Browser E2E Verification:**
@@ -103,7 +103,8 @@ flowchart LR
 - **Synthetic Runtime ML:** `rf_nids_v1` trains on synthetic distributions and does **not** represent real-world NIDS accuracy. Experimental `CIC-IDS2017` covers only 2 attack classes without session-level split keys (`Flow ID`/timestamps absent).
 - **No Autonomous Blocking:** Never blocks IPs, alters firewall rules, or disables user accounts.
 - **Heuristic & Candidate Outputs:** The `0–100` risk score is a triage priority heuristic (not a calibrated probability), and MITRE tags are analyst context rather than proof of compromise.
-- **Batch Ingestion Only:** Supports `.csv`, `.jsonl`, `.ndjson` uploads (`<= 10 MB`), not live OS/packet collectors.
+- **Batch Ingestion & Trusted Local ML Inputs:** Supports `.csv`, `.jsonl`, `.ndjson` uploads (`<= 10 MB`, `<= 50,000` records, `<= 65,536` chars/record). `joblib` model artifacts (`ml/artifacts/nids_rf_v1.joblib`) are trusted local inputs; metadata checks do not provide cryptographic integrity verification.
+- **Application-Level Review History Only:** `alert_review_history` is not protected against direct SQL edits/deletes, DBAs, compromised credentials, or alert deletion (`ON DELETE CASCADE`).
 
 ---
 

@@ -2,8 +2,9 @@ import csv
 import io
 import json
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, BinaryIO
 
 from pydantic import ValidationError
 
@@ -12,6 +13,8 @@ from app.schemas.ingest import IngestErrorItem
 
 MAX_ERROR_DETAILS = 50
 MAX_RAW_PREVIEW_CHARS = 180
+MAX_RECORDS_PER_BATCH = 50_000
+MAX_RECORD_CHARS = 65_536  # 64 KiB character limit per individual log record
 
 STANDARD_CSES_FIELDS = {
     "timestamp",
@@ -29,6 +32,45 @@ STANDARD_CSES_FIELDS = {
     "ml_features",
     "raw_log",
 }
+
+
+class UploadTooLargeError(Exception):
+    """Raised when an uploaded stream exceeds MAX_UPLOAD_BYTES."""
+
+
+class BoundedBinaryReader(io.RawIOBase):
+    """Stream wrapper that counts bytes read and fails fast past max_bytes."""
+
+    def __init__(self, stream: BinaryIO, max_bytes: int) -> None:
+        self._stream = stream
+        self._max_bytes = max_bytes
+        self.bytes_read = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b: bytearray | memoryview) -> int:
+        chunk = self._stream.read(len(b))
+        if not chunk:
+            return 0
+        n = len(chunk)
+        self.bytes_read += n
+        if self.bytes_read > self._max_bytes:
+            raise UploadTooLargeError(
+                f"Uploaded file exceeds maximum allowed size of {self._max_bytes} bytes (10 MB)."
+            )
+        b[:n] = chunk
+        return n
+
+
+@dataclass
+class ParseStats:
+    """Running ingestion counters and bounded line-level error list."""
+
+    total_records: int = 0
+    parsed_records: int = 0
+    failed_records: int = 0
+    errors: list[IngestErrorItem] = field(default_factory=list)
 
 
 @dataclass
@@ -58,10 +100,10 @@ def _format_validation_error(exc: Exception) -> str:
     return str(exc)
 
 
-def _record_error(result: ParseResult, line_number: int, exc: Exception, raw_text: str) -> None:
-    result.failed_records += 1
-    if len(result.errors) < MAX_ERROR_DETAILS:
-        result.errors.append(
+def _record_error(stats: ParseStats, line_number: int, exc: Exception, raw_text: str) -> None:
+    stats.failed_records += 1
+    if len(stats.errors) < MAX_ERROR_DETAILS:
+        stats.errors.append(
             IngestErrorItem(
                 line_number=line_number,
                 error=_format_validation_error(exc),
@@ -183,59 +225,183 @@ def _normalize_dict_record(
     )
 
 
-def parse_jsonl(raw_bytes: bytes, *, source_type: SourceType, source_name: str) -> ParseResult:
-    """Parse JSONL content line by line. Every non-empty line counts toward total_records."""
-    try:
-        text = raw_bytes.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Uploaded JSONL file must be valid UTF-8 text.") from exc
+def _check_record_count(stats: ParseStats, max_records: int) -> None:
+    if stats.total_records > max_records:
+        raise ValueError(
+            f"Uploaded file exceeds maximum allowed record count of {max_records}."
+        )
 
-    result = ParseResult()
-    for line_number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        result.total_records += 1
+
+def stream_jsonl_chunks(
+    stream: BinaryIO,
+    *,
+    source_type: SourceType,
+    source_name: str,
+    stats: ParseStats,
+    chunk_size: int = 500,
+    max_records: int = MAX_RECORDS_PER_BATCH,
+    max_record_chars: int = MAX_RECORD_CHARS,
+) -> Iterator[list[NormalizedEventCreate]]:
+    """Stream JSONL records in bounded chunks without materializing the full file."""
+    text_stream = io.TextIOWrapper(io.BufferedReader(stream), encoding="utf-8", errors="strict")
+    chunk: list[NormalizedEventCreate] = []
+    line_number = 0
+    try:
+        while True:
+            try:
+                line = text_stream.readline(max_record_chars + 2)
+            except UnicodeDecodeError as exc:
+                raise ValueError("Uploaded JSONL file must be valid UTF-8 text.") from exc
+            if line == "":
+                break
+            line_number += 1
+            stripped_nl = line.rstrip("\r\n")
+            if len(stripped_nl) > max_record_chars or (
+                not line.endswith(("\n", "\r")) and len(line) > max_record_chars
+            ):
+                raise ValueError(
+                    f"Log record at line {line_number} exceeds maximum allowed size of {max_record_chars} characters."
+                )
+            if not stripped_nl.strip():
+                continue
+
+            stats.total_records += 1
+            _check_record_count(stats, max_records)
+            try:
+                parsed = json.loads(stripped_nl)
+                if not isinstance(parsed, dict):
+                    raise ValueError("JSONL line must be a JSON object.")
+                event = _normalize_dict_record(
+                    parsed, source_type=source_type, source_name=source_name
+                )
+                chunk.append(event)
+                stats.parsed_records += 1
+            except Exception as exc:
+                _record_error(stats, line_number, exc, stripped_nl)
+
+            if len(chunk) >= chunk_size:
+                yield chunk
+                chunk = []
+
+        if chunk:
+            yield chunk
+    finally:
+        text_stream.detach()
+
+
+def stream_csv_chunks(
+    stream: BinaryIO,
+    *,
+    source_type: SourceType,
+    source_name: str,
+    stats: ParseStats,
+    chunk_size: int = 500,
+    max_records: int = MAX_RECORDS_PER_BATCH,
+    max_record_chars: int = MAX_RECORD_CHARS,
+) -> Iterator[list[NormalizedEventCreate]]:
+    """Stream CSV rows in bounded chunks without materializing the full file."""
+    text_stream = io.TextIOWrapper(
+        io.BufferedReader(stream), encoding="utf-8-sig", errors="strict", newline=""
+    )
+    chunk: list[NormalizedEventCreate] = []
+    try:
+        reader = csv.DictReader(text_stream)
         try:
-            parsed = json.loads(line)
-            if not isinstance(parsed, dict):
-                raise ValueError("JSONL line must be a JSON object.")
-            event = _normalize_dict_record(
-                parsed, source_type=source_type, source_name=source_name
+            fieldnames = reader.fieldnames
+        except UnicodeDecodeError as exc:
+            raise ValueError("Uploaded CSV file must be valid UTF-8 text.") from exc
+        except csv.Error as exc:
+            raise ValueError(f"Malformed CSV header: {exc}") from exc
+
+        if not fieldnames:
+            raise ValueError("Uploaded CSV file is missing a header row.")
+        cleaned_headers = [name.strip() if name is not None else "" for name in fieldnames]
+        if any(name == "" for name in cleaned_headers):
+            raise ValueError("Uploaded CSV file contains an empty column header.")
+        if sum(len(name) for name in cleaned_headers) > max_record_chars:
+            raise ValueError(
+                f"CSV header exceeds maximum allowed size of {max_record_chars} characters."
             )
-            result.events.append(event)
-            result.parsed_records += 1
-        except Exception as exc:
-            _record_error(result, line_number, exc, line)
-    return result
+        reader.fieldnames = cleaned_headers
+
+        line_number = 1
+        while True:
+            line_number += 1
+            try:
+                row = next(reader)
+            except StopIteration:
+                break
+            except UnicodeDecodeError as exc:
+                raise ValueError("Uploaded CSV file must be valid UTF-8 text.") from exc
+            except csv.Error as exc:
+                raise ValueError(f"Malformed CSV record at line {line_number}: {exc}") from exc
+
+            # Skip completely empty rows
+            if all((v is None or str(v).strip() == "") for v in row.values()):
+                continue
+
+            row_chars = sum(
+                len(str(k)) + len(str(v))
+                for k, v in row.items()
+                if k is not None and v is not None
+            )
+            if None in row and isinstance(row[None], list):
+                row_chars += sum(len(str(extra)) for extra in row[None])
+            if row_chars > max_record_chars:
+                raise ValueError(
+                    f"Log record at line {line_number} exceeds maximum allowed size of {max_record_chars} characters."
+                )
+
+            stats.total_records += 1
+            _check_record_count(stats, max_records)
+            try:
+                event = _normalize_dict_record(
+                    row, source_type=source_type, source_name=source_name
+                )
+                chunk.append(event)
+                stats.parsed_records += 1
+            except Exception as exc:
+                _record_error(stats, line_number, exc, json.dumps(row))
+
+            if len(chunk) >= chunk_size:
+                yield chunk
+                chunk = []
+
+        if chunk:
+            yield chunk
+    finally:
+        text_stream.detach()
+
+
+def parse_jsonl(raw_bytes: bytes, *, source_type: SourceType, source_name: str) -> ParseResult:
+    """Parse JSONL bytes into a ParseResult (delegating to streaming parser)."""
+    stats = ParseStats()
+    events: list[NormalizedEventCreate] = []
+    for chunk in stream_jsonl_chunks(
+        io.BytesIO(raw_bytes), source_type=source_type, source_name=source_name, stats=stats
+    ):
+        events.extend(chunk)
+    return ParseResult(
+        events=events,
+        total_records=stats.total_records,
+        parsed_records=stats.parsed_records,
+        failed_records=stats.failed_records,
+        errors=stats.errors,
+    )
 
 
 def parse_csv(raw_bytes: bytes, *, source_type: SourceType, source_name: str) -> ParseResult:
-    """Parse CSV content row by row. Every data row after the header counts toward total_records."""
-    try:
-        text = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Uploaded CSV file must be valid UTF-8 text.") from exc
-
-    stream = io.StringIO(text)
-    reader = csv.DictReader(stream)
-    if not reader.fieldnames:
-        raise ValueError("Uploaded CSV file is missing a header row.")
-    reader.fieldnames = [name.strip() if name is not None else "" for name in reader.fieldnames]
-    if any(name == "" for name in reader.fieldnames):
-        raise ValueError("Uploaded CSV file contains an empty column header.")
-
-    result = ParseResult()
-    for line_number, row in enumerate(reader, start=2):
-        # Skip completely empty rows
-        if all((v is None or str(v).strip() == "") for v in row.values()):
-            continue
-        result.total_records += 1
-        try:
-            event = _normalize_dict_record(
-                row, source_type=source_type, source_name=source_name
-            )
-            result.events.append(event)
-            result.parsed_records += 1
-        except Exception as exc:
-            _record_error(result, line_number, exc, json.dumps(row))
-    return result
+    """Parse CSV bytes into a ParseResult (delegating to streaming parser)."""
+    stats = ParseStats()
+    events: list[NormalizedEventCreate] = []
+    for chunk in stream_csv_chunks(
+        io.BytesIO(raw_bytes), source_type=source_type, source_name=source_name, stats=stats
+    ):
+        events.extend(chunk)
+    return ParseResult(
+        events=events,
+        total_records=stats.total_records,
+        parsed_records=stats.parsed_records,
+        failed_records=stats.failed_records,
+        errors=stats.errors,
+    )

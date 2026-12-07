@@ -17,7 +17,7 @@
 - **Separated Detection Paths (`POST /api/v1/detect/run`):**
   - **Authentication Rules (`rule_auth`):** Deterministic sliding-window rules (`RULE_AUTH_PRIVILEGED_FAILURE`, `RULE_AUTH_BRUTE_FORCE`, `RULE_AUTH_COMPROMISE_SUSPECTED`).
   - **Synthetic Network-Flow ML (`ml_nids`):** `RandomForestClassifier` (`rf_nids_v1`) scoring flows with `dedup_key` idempotency and strict 5-feature schema/range validation.
-- **Human-Only Analyst Alert Review (`GET /api/v1/alerts/{id}`, `PATCH /api/v1/alerts/{id}/review`):** Analysts review alerts as `Needs Review`, `True Positive`, or `False Positive` (requiring rationale up to 2,000 characters for TP/FP), backed by atomic append-only `alert_review_history`, no-op detection, disposition filters, and full-set disposition counts.
+- **Human-Only Analyst Alert Review (`GET /api/v1/alerts/{id}`, `PATCH /api/v1/alerts/{id}/review`):** Analysts review alerts as `Needs Review`, `True Positive`, or `False Positive` (requiring rationale up to 2,000 characters for TP/FP), backed by atomic application-level review history (`alert_review_history`), no-op detection, disposition filters, and full-set disposition counts.
 - **Incident Correlation & Explainable Triage Scoring (`POST /api/v1/incidents/correlate`):** Deterministic 15-minute anchor-window correlation (`ip:<src_ip>`, fallback `user:<username>`, fallback singleton) with closed-incident immutability and a `0–100` heuristic triage priority score (`risk_breakdown`).
 - **Threat Intelligence & MITRE ATT&CK Context:** Local-default Threat Intel (`TI_PROVIDER=local`, 24-hour `threat_intel_cache`) with opt-in `abuseipdb` (non-global IPs blocked), plus evidence-verified MITRE ATT&CK mapping (`T1110`, `T1078`, `T1046`).
 - **Evidence-Grounded SOC Copilot & Exports:** Deterministic TF-IDF playbook retrieval + verified PostgreSQL citations (`local_grounded`, opt-in `gemini` with fallback) and Markdown/JSON incident report downloads.
@@ -147,7 +147,7 @@ Open **http://localhost:5173** and confirm the header badges show **API: `health
 For a disposable demo database without touching `sentinelai`, see [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md). Using the included synthetic SSH scenario (`data/synthetic/demo_attack_scenario.jsonl`, RFC 5737 IP `203.0.113.10`):
 
 1. **Upload & Pipeline:** Open **Upload & Pipeline**, select `Source Type = auth`, choose `data/synthetic/demo_attack_scenario.jsonl`, and click **Upload & Analyze** (ingests 6 events, runs `rule_auth` detection, and correlates alerts).
-2. **Alerts & Analyst Review:** Open **Alerts** to inspect full-set disposition counts (`Needs Review`, `True Positive`, `False Positive`), filter by `Detector`, `Severity`, or `Disposition`, click **Review**, mark an alert `True Positive` with a rationale, and click **Save Review** to record an immutable audit history entry.
+2. **Alerts & Analyst Review:** Open **Alerts** to inspect full-set disposition counts (`Needs Review`, `True Positive`, `False Positive`), filter by `Detector`, `Severity`, or `Disposition`, click **Review**, mark an alert `True Positive` with a rationale, and click **Save Review** to record an application-level review history entry.
 3. **Incidents & Risk Breakdown:** Open **Incidents**, click **Inspect** on `Correlated activity from 203.0.113.10`, and review the additive `0–100` heuristic score (`severity_points`, `volume_points`, `confidence_points`, `ti_bonus_points`, `corroboration_points`).
 4. **Threat Intel & MITRE ATT&CK:** Click **Enrich Threat Intel** (matches the local RFC 5737 test feed) and **Map MITRE ATT&CK** (maps `T1110: Brute Force` and `T1078: Valid Accounts` based on verified events).
 5. **AI SOC Copilot:** Ask *"Why does this incident have this risk score, and what should I verify next?"* and expand **Verified Citations** to trace claims back to stored IDs and playbooks.
@@ -167,7 +167,7 @@ Then run the offline suite:
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-- **Observed result (with `SENTINELAI_TEST_DATABASE_URL` unset):** `65 passed, 1 skipped` (includes offline Alembic head verification).
+- **Observed result (with `SENTINELAI_TEST_DATABASE_URL` unset):** `71 passed, 1 skipped` (includes offline Alembic head verification, streaming upload limits, model path/schema checks, and loopback/CORS boundary tests; `test_real_postgresql_pipeline_roundtrip` is skipped).
 - **Coverage boundary:** Core API and pipeline tests (`test_ingest.py`, `test_detection.py`, `test_correlation.py`, `test_e2e_pipeline.py`, etc.) run against in-memory SQLAlchemy stubs rather than a live PostgreSQL server; `test_real_ml_pipeline.py` uses isolated synthetic CSV fixtures.
 
 ### Opt-In Live PostgreSQL Integration Test (`*_test` DB Only)
@@ -178,7 +178,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest tests/test_postgres_integration.py -v
 ```
 - Enforces an explicit `*_test` database name guard (refuses to run against `sentinelai` or `sentinelai_demo`).
-- When run against migrated `sentinelai_test`, both `test_postgres_integration.py` checks passed (`66 passed` across the full `pytest` suite).
+- **Current status:** Not yet re-run after the latest security-hardening changes (skipped during offline verification); previously passed (`2 passed`) at `v1.0.0-demo` against migrated `sentinelai_test`.
 
 ### Frontend Unit Tests & Production Build
 ```powershell
@@ -190,10 +190,16 @@ npm run build
 - **`npm run build`:** Runs `tsc -b && vite build`. Rendered React DOM behavior is verified via TypeScript compilation, Vite bundling, and manual local browser E2E testing rather than React Testing Library.
 
 ### Automated CI (`.github/workflows/ci.yml`)
-On every push or pull request to `main`, GitHub Actions runs three isolated jobs without touching any local developer `.env` or database:
+On every push or pull request to `main` (and weekly on Mondays), GitHub Actions runs four isolated jobs without touching any local developer `.env` or database:
 - **`backend-tests` (Python `3.13`):** Installs `backend/requirements.txt`, generates the synthetic runtime model (`python ml/scripts/train_nids_rf.py`), and runs `pytest -v` in `backend/` without a database.
 - **`postgres-integration` (Python `3.13` + ephemeral `postgres:16`):** Spins up an isolated `sentinelai_ci_test` PostgreSQL container, generates the synthetic model, runs `alembic upgrade head` (`0001` → `0005`), and executes `pytest tests/test_postgres_integration.py -v`.
 - **`frontend-checks` (Node.js `24`):** Runs `npm ci`, `npm test`, and `npm run build` in `frontend/`.
+- **`dependency-audit`:** Runs `pip-audit` on resolved Python dependencies and `npm audit --omit=dev --audit-level=moderate` on `frontend/package-lock.json` (plus a non-blocking full `npm audit` report for `devDependencies`).
+
+### Dependency Review & Update Process
+1. **Review Advisories:** Check `pip-audit` and `npm audit` CI output for package name, resolved version, CVE/GHSA ID, severity, runtime vs. dev-only scope, and whether SentinelAI reaches the affected code path.
+2. **Validate Before Upgrading:** Test compatible patch/minor updates in an isolated environment and re-run `pytest`, `npm test`, and `npm run build`.
+3. **Gate Major Upgrades:** Treat breaking major upgrades (such as `vite` `5.x` → `8.x` for `devDependencies`) as separate reviewed changes rather than blind upgrades.
 
 ---
 
@@ -217,6 +223,8 @@ On every push or pull request to `main`, GitHub Actions runs three isolated jobs
 3. **No Autonomous Response:** SentinelAI supports analyst triage and documentation; it does not block IPs, disable users, or alter firewall rules.
 4. **Heuristic & Candidate Outputs:** The `0–100` incident risk score is a deterministic triage priority score (not a calibrated probability), and MITRE ATT&CK tags provide candidate context rather than proof of compromise.
 5. **External Providers Opt-In:** AbuseIPDB and Gemini are disabled unless configured (`TI_PROVIDER=abuseipdb`, `COPILOT_PROVIDER=gemini`); external calls enforce timeouts, global-IP filtering, sanitization, and local fallbacks.
+6. **Application-Level Review History Only:** `alert_review_history` is maintained by the FastAPI review endpoint, not enforced by database triggers or restricted SQL roles. The database does not block direct `UPDATE`/`DELETE` statements, deleting an alert cascades (`ON DELETE CASCADE`) to its history, and the history is not protected against database administrators, direct database access, or compromised database credentials.
+7. **Trusted Local Joblib Artifacts (No Cryptographic Verification):** Runtime ML loading restricts `ML_MODEL_PATH` to `ml/artifacts/nids_rf_v1.joblib` and validates co-located `feature_schema.json` / `metrics.json` metadata and `RandomForestClassifier` shape before inference, but `joblib` artifacts are still treated as trusted local pickle inputs without cryptographic signatures or hash pinning.
 
 ---
 

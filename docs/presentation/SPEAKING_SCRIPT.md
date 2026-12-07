@@ -35,7 +35,7 @@ Everything defaults to **local-first mode**: Threat Intelligence uses a local RF
 "Let's walk through the six-stage pipeline:
 1. **Ingest:** An analyst uploads a `.csv`, `.jsonl`, or `.ndjson` log file up to 10 MB. Our parser normalizes valid rows into a Common Security Event Schema and safely isolates bad lines or invalid characters instead of crashing the batch.
 2. **Detect:** Our detection engine runs two separate paths with deduplication keys so re-running never creates duplicate alerts.
-3. **Analyst Alert Review:** The analyst reviews each alert as `Needs Review`, `True Positive`, or `False Positive`, writes a rationale, and saves an immutable audit history entry.
+3. **Analyst Alert Review:** The analyst reviews each alert as `Needs Review`, `True Positive`, or `False Positive`, writes a rationale, and records an application-level review history entry.
 4. **Correlate & Score:** Uncorrelated alerts for the same IP or user within a 15-minute fixed anchor window are grouped into an incident with a transparent `0–100` heuristic score.
 5. **Enrich & Investigate:** The analyst can enrich with Threat Intelligence, map evidence-verified MITRE ATT&CK techniques, and ask the grounded Copilot questions.
 6. **Export:** Finally, the analyst downloads a sanitized Markdown or JSON incident report."
@@ -62,7 +62,7 @@ Second, **security hardening**: we enforce `127.0.0.1` binding, strict CORS, def
 
 ### Slide 8 — Testing & CI (`4:45 – 5:20`)
 "We verified SentinelAI across multiple layers:
-- **65 offline backend tests** pass using `pytest` without needing a live database, plus **2 live PostgreSQL integration tests** against our isolated test database (`66` total).
+- **71 offline backend tests** pass using `pytest` without needing a live database (with the live PostgreSQL integration test skipped in offline mode, previously `2 passed` on `sentinelai_test` at `v1.0.0-demo`).
 - **8 frontend helper unit tests** and the TypeScript/Vite production build pass cleanly with zero production `npm audit` vulnerabilities.
 - We also verified a **fresh clone setup** from scratch, ran end-to-end browser UI testing, and configured a **GitHub Actions CI pipeline** that automatically runs backend tests, an isolated PostgreSQL 16 integration container, and frontend checks on every push to `main`."
 
